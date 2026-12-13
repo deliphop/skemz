@@ -23,6 +23,10 @@ mod layer_ui;
 mod disk_ui;
 #[path = "reglages_ui.rs"]
 mod reglages_ui;
+#[path = "gdm_ui.rs"]
+mod gdm_ui;
+#[path = "maj_ui.rs"]
+mod maj_ui;
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Event, FontId, Key, Modifiers, PointerButton, Pos2, Rect,
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
@@ -224,11 +228,24 @@ pub struct SkemzApp {
     reload_prompt: bool,
     fiche_edit: Option<fiche_ui::FicheEdit>,
     reglages_edit: Option<reglages_ui::ReglagesEdit>,
+    gdm: Option<gdm_ui::GdmCache>,
+    gdm_dialog: Option<gdm_ui::GdmDialog>,
     /// Pointes et pointillés des prochains liens : les derniers choisis.
     new_heads: board::Heads,
     new_dashed: bool,
     /// Épaisseur du dernier lien réglé à la main (None : celle du schéma).
     new_width: Option<u8>,
+    /// Mises à jour : état partagé avec le fil réseau, préférences, bandeau.
+    maj: crate::maj::Shared,
+    maj_prefs: crate::maj::Prefs,
+    maj_manual: bool,
+    maj_hidden: bool,
+    /// Verrou de présence : schéma ouvert en lecture seule (un collègue l'a),
+    /// verrou tenu (fichier, heure d'ouverture), question en attente.
+    read_only: bool,
+    lock_held: Option<(PathBuf, u64)>,
+    last_beat: f64,
+    lock_prompt: Option<disk_ui::LockPrompt>,
 }
 
 impl SkemzApp {
@@ -282,10 +299,26 @@ impl SkemzApp {
             reload_prompt: false,
             fiche_edit: None,
             reglages_edit: None,
+            gdm: None,
+            gdm_dialog: None,
             new_heads: board::Heads::End,
             new_dashed: false,
             new_width: None,
+            maj: std::sync::Arc::new(std::sync::Mutex::new(crate::maj::State::Idle)),
+            maj_prefs: crate::maj::load_prefs(),
+            maj_manual: false,
+            maj_hidden: false,
+            read_only: false,
+            lock_held: None,
+            last_beat: f64::NEG_INFINITY,
+            lock_prompt: None,
         };
+        crate::maj::cleanup();
+        // Une vérification par jour au plus, en arrière-plan ; hors ligne,
+        // elle échoue en silence et rien ne change.
+        if app.maj_prefs.active && crate::maj::due(&app.maj_prefs) {
+            app.check_updates(false);
+        }
         match open {
             Some(p) => app.open_path(p),
             None => {
@@ -302,6 +335,12 @@ impl SkemzApp {
                         app.board = b;
                     }
                     app.remember_disk();
+                    // Un collègue l'a ouvert entre-temps ?
+                    if let Some(p) = app.path.clone()
+                        && let Some(lock) = crate::verrou::other(&p)
+                    {
+                        app.lock_prompt = Some(disk_ui::LockPrompt { path: p, lock, loaded: true });
+                    }
                 }
             }
         }
@@ -567,6 +606,10 @@ impl SkemzApp {
 
     fn save(&mut self) {
         self.stop_editing();
+        if self.read_only {
+            self.status = "Lecture seule : enregistrez sous un autre nom".into();
+            return self.save_as();
+        }
         match self.path.clone() {
             Some(p) => self.write_to(p),
             None => self.save_as(),
@@ -584,10 +627,15 @@ impl SkemzApp {
     }
 
     fn write_to(&mut self, p: PathBuf) {
+        if self.read_only && self.path.as_ref() == Some(&p) {
+            self.status = "Lecture seule : un collègue a ce schéma ouvert, enregistrez sous un autre nom".into();
+            return;
+        }
         match files::write_atomic(&p, &self.board.to_json()) {
             Ok(()) => {
                 self.status = format!("Enregistré : {}", file_label(&p));
                 self.path = Some(p);
+                self.read_only = false;
                 self.dirty = false;
                 self.remember_disk();
                 self.write_session();
@@ -626,6 +674,15 @@ impl SkemzApp {
     }
 
     fn open_path(&mut self, p: PathBuf) {
+        // Un collègue l'a déjà ouvert : on lui demande quoi faire.
+        if let Some(lock) = crate::verrou::other(&p) {
+            self.lock_prompt = Some(disk_ui::LockPrompt { path: p, lock, loaded: false });
+            return;
+        }
+        self.load_path(p);
+    }
+
+    fn load_path(&mut self, p: PathBuf) {
         match files::load(&p) {
             Ok(b) => {
                 self.status = format!("Ouvert : {}", file_label(&p));
@@ -638,6 +695,7 @@ impl SkemzApp {
     fn replace_board(&mut self, b: Board, path: Option<PathBuf>) {
         self.board = b;
         self.path = path;
+        self.read_only = false;
         self.history.clear();
         self.selection.clear();
         self.selected_edge = None;
@@ -662,8 +720,13 @@ impl SkemzApp {
     // ------------------------------------------------------------ Vue
 
     fn fit_all(&mut self) {
-        let size = self.canvas_size;
         let bounds = self.board.nodes.iter().map(|n| n.rect).reduce(|a, b| a.union(b));
+        self.fit(bounds);
+    }
+
+    /// Cadre la vue sur une zone (tout le schéma si `None`… et vide).
+    fn fit(&mut self, bounds: Option<Rect>) {
+        let size = self.canvas_size;
         match bounds {
             Some(b) => {
                 let margin = 80.0;
@@ -688,7 +751,7 @@ impl SkemzApp {
     // ------------------------------------------------------------ Clavier
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.pending.is_some() || self.export_open || self.fiche_edit.is_some() || self.reglages_edit.is_some() {
+        if self.pending.is_some() || self.export_open || self.fiche_edit.is_some() || self.reglages_edit.is_some() || self.gdm_dialog.is_some() || self.lock_prompt.is_some() {
             return;
         }
         let cmd = Modifiers::COMMAND;
@@ -945,12 +1008,33 @@ impl SkemzApp {
                 self.stop_editing();
                 self.export_open = true;
             }
+            ui.separator();
+            if ui.button("Base GDM…").on_hover_text("Importer un export GDM, poser un rack").clicked() {
+                self.open_gdm();
+            }
+            ui.separator();
+            if ui.button("Rechercher une mise à jour").clicked() {
+                self.check_updates(true);
+            }
+            let mut active = self.maj_prefs.active;
+            if ui.checkbox(&mut active, "Vérifier les mises à jour").on_hover_text("Une fois par jour au plus, sur GitHub. Sans connexion, rien ne change.").changed() {
+                self.maj_prefs = crate::maj::load_prefs();
+                self.maj_prefs.active = active;
+                crate::maj::save_prefs(&self.maj_prefs);
+            }
         });
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(format!("{}{}", self.file_name(), if self.dirty { " — modifié" } else { "" }));
+            if self.read_only {
+                let r = ui.add(egui::Label::new(egui::RichText::new("Lecture seule").color(Color32::from_rgb(190, 60, 40)).strong()).sense(Sense::click()));
+                if r.on_hover_text("Un collègue a ce schéma ouvert. Enregistrer propose un autre nom. Clic : modifier quand même.").clicked() {
+                    self.read_only = false;
+                    self.status = "Modification autorisée : attention aux enregistrements croisés".into();
+                }
+            }
             ui.separator();
             ui.label(format!("{} élément(s), {} flèche(s)", self.board.nodes.len(), self.board.edges.len()));
             if !self.status.is_empty() {
@@ -2455,7 +2539,7 @@ impl SkemzApp {
 
     /// Barre flottante au-dessus de la sélection : texte ou flèche.
     fn format_bar(&mut self, ctx: &egui::Context, canvas: Rect) {
-        if self.tool != Tool::Select || !matches!(self.drag, Drag::None) || self.pending.is_some() || self.export_open || self.fiche_edit.is_some() || self.reglages_edit.is_some() {
+        if self.tool != Tool::Select || !matches!(self.drag, Drag::None) || self.pending.is_some() || self.export_open || self.fiche_edit.is_some() || self.reglages_edit.is_some() || self.gdm_dialog.is_some() || self.lock_prompt.is_some() {
             return;
         }
         let targets = self.format_targets();
@@ -2751,7 +2835,8 @@ impl SkemzApp {
             ui.checkbox(&mut o.connections, "Tableau des connexions");
             ui.checkbox(&mut o.ip_plan, "Plan d'adressage IP");
             ui.add_enabled_ui(o.any_report(), |ui| {
-                ui.checkbox(&mut o.csv, "Aussi en CSV pour Excel, à côté du PDF");
+                ui.checkbox(&mut o.excel, "Aussi en classeur Excel (.xlsx), à côté du PDF : prix et totaux en formules, pour la compta");
+                ui.checkbox(&mut o.csv, "Aussi en CSV, à côté du PDF");
             });
             if o.ip_plan {
                 ui.label(egui::RichText::new("Le plan d'adressage révèle le réseau : à ne transmettre qu'aux bonnes personnes.").small().weak());
@@ -2807,11 +2892,18 @@ impl SkemzApp {
                     self.status.push_str(&format!(" + {written} fichier(s) CSV"));
                 }
             }
+            if o.excel && o.any_report() {
+                let p = path.with_extension("xlsx");
+                match export::xlsx_bytes(&export::reports(&self.board, &self.selection, o)).and_then(|b| files::write_bytes_atomic(&p, &b).map_err(|e| e.to_string())) {
+                    Ok(()) => self.status.push_str(&format!(" + {}", file_label(&p))),
+                    Err(e) => self.status = format!("Échec de l'écriture de {} : {e}", file_label(&p)),
+                }
+            }
         }
     }
 
     fn update_title(&mut self, ctx: &egui::Context) {
-        let t = format!("{}{} — SKEMZ", if self.dirty { "• " } else { "" }, self.file_name());
+        let t = format!("{}{}{} — SKEMZ", if self.dirty { "• " } else { "" }, self.file_name(), if self.read_only { " (lecture seule)" } else { "" });
         if t != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(t.clone()));
             self.title = t;
@@ -3043,6 +3135,7 @@ impl eframe::App for SkemzApp {
             self.request(Pending::OpenPath(p));
         }
         self.watch_disk(&ctx);
+        self.sync_lock();
         self.shortcuts(&ctx);
         egui::Panel::top("outils").show(ui, |ui| {
             ui.add_space(4.0);
@@ -3062,9 +3155,12 @@ impl eframe::App for SkemzApp {
         self.export_dialog(&ctx);
         self.fiche_dialog(&ctx);
         self.reglages_dialog(&ctx);
+        self.gdm_dialog(&ctx);
+        self.update_banner(&ctx);
         self.library_dialogs(&ctx);
         self.confirm_dialog(&ctx);
         self.reload_dialog(&ctx);
+        self.lock_dialog(&ctx);
         self.update_title(&ctx);
         self.autosave(&ctx);
     }
@@ -3073,5 +3169,8 @@ impl eframe::App for SkemzApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop_editing();
         self.write_session();
+        if let Some((p, _)) = self.lock_held.take() {
+            crate::verrou::release(&p);
+        }
     }
 }

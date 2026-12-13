@@ -47,6 +47,8 @@ pub const NODE_FIELDS: &[Field] = &[
     field("sorties", "Sorties", "", "nombre de connecteurs à droite", Sort::Count),
     field("ports_reseau", "Prises réseau", "", "connecteurs en haut ; vide : une par carte", Sort::Count),
     field("serie", "N° de série", "S/N ", "", Sort::Text),
+    field("code_barre", "Code-barre", "CB ", "étiquette d'inventaire", Sort::Text),
+    field("ref_gdm", "Réf. GDM", "GDM ", "identifiant dans la base GDM", Sort::Text),
     field("prix", "Prix (CHF)", "", "prix unitaire HT", Sort::Price),
     field("notes", "Notes", "", "", Sort::Notes),
 ];

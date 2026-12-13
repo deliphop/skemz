@@ -54,3 +54,7 @@ if [ -f "$DIST/SKEMZ-$VERSION-Mac.zip" ] && [ -f target/x86_64-pc-windows-gnu/re
   paquets/mcpb/construire-mcpb.sh "$DIST/SKEMZ-$VERSION-Mac.zip" target/x86_64-pc-windows-gnu/release/skemz.exe "$VERSION" "$DIST/SKEMZ-$VERSION.mcpb"
 fi
 ls -l "$DIST"
+# Mises à jour : signer chaque paquet sur la machine de l'auteur (la clé
+# secrète ne quitte jamais son ordinateur), voir PUBLIER-UNE-VERSION.md.
+echo
+echo "À signer avant publication :  minisign -Sm $DIST/SKEMZ-$VERSION-Mac.zip $DIST/SKEMZ-$VERSION-Windows-portable.zip $DIST/SKEMZ-$VERSION-x86_64.AppImage"

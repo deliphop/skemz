@@ -17,6 +17,8 @@ pub(crate) struct FicheEdit {
     /// Étiquette d'une flèche (son texte habituel).
     label: String,
     focus: bool,
+    /// Recherche dans la base GDM, ouverte depuis la fiche.
+    gdm_query: Option<String>,
 }
 
 const WARN: Color32 = Color32::from_rgb(176, 96, 0);
@@ -90,7 +92,7 @@ impl SkemzApp {
                 (e.fiche.clone().unwrap_or_default(), e.label.clone())
             }
         };
-        self.fiche_edit = Some(FicheEdit { target, draft, label, focus: true });
+        self.fiche_edit = Some(FicheEdit { target, draft, label, focus: true, gdm_query: None });
     }
 
     /// Bloc qui peut avoir une fiche (pas les textes ni les tableaux).
@@ -151,6 +153,12 @@ impl SkemzApp {
         // Les cartes réseau s'insèrent après les connecteurs.
         let split = if is_node { defs.iter().position(|d| d.key == "ports_reseau").map_or(defs.len(), |i| i + 1) } else { defs.len() };
         let net_ports_auto = ed.draft.cartes.len();
+        // Base GDM : modèles trouvés pour la recherche en cours.
+        let gdm_ready = is_node && !self.gdm().models.is_empty();
+        let gdm_found: Vec<crate::gdm::Model> = match (&ed.gdm_query, gdm_ready) {
+            (Some(q), true) if !q.trim().is_empty() => crate::gdm::search(&self.gdm().models, q).into_iter().take(60).cloned().collect(),
+            _ => Vec::new(),
+        };
 
         let mut save = false;
         let mut cancel = false;
@@ -158,7 +166,55 @@ impl SkemzApp {
             ui.set_width(440.0);
             ui.heading(title);
             ui.add_space(6.0);
-            let max_h = (ctx.content_rect().height() - 180.0).max(240.0);
+            if is_node {
+                match &mut ed.gdm_query {
+                    None => {
+                        let b = ui.add_enabled(gdm_ready, egui::Button::new("Choisir dans la base GDM…"));
+                        let b = if gdm_ready { b.on_hover_text("Fabricant, modèle et prix d'achat d'après la base") } else { b.on_disabled_hover_text("Fichier › Base GDM… pour importer un export") };
+                        if b.clicked() {
+                            ed.gdm_query = Some(String::new());
+                        }
+                    }
+                    Some(q) => {
+                        let mut pick = None;
+                        let mut close_search = false;
+                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let r = ui.add_sized([330.0, 22.0], TextEdit::singleline(q).hint_text("ex. RZ970, PTZ, mélangeur…"));
+                                if !r.has_focus() && q.is_empty() {
+                                    r.request_focus();
+                                }
+                                if ui.small_button("Fermer").clicked() {
+                                    close_search = true;
+                                }
+                            });
+                            if !q.trim().is_empty() {
+                                if gdm_found.is_empty() {
+                                    ui.label(egui::RichText::new("Rien trouvé.").weak());
+                                }
+                                egui::ScrollArea::vertical().id_salt("gdm-resultats").max_height(200.0).show(ui, |ui| {
+                                    for m in &gdm_found {
+                                        if ui.selectable_label(false, super::gdm_ui::model_line(m)).clicked() {
+                                            pick = Some(m.clone());
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                        if let Some(m) = pick {
+                            super::gdm_ui::fill_from_model(&mut ed.draft, &m);
+                            close_search = true;
+                        }
+                        if close_search {
+                            ed.gdm_query = None;
+                        }
+                    }
+                }
+                ui.add_space(6.0);
+            }
+            // Ce qui précède (titre, recherche GDM) est déduit : la fenêtre tient à l'écran.
+            let used = ui.min_rect().height();
+            let max_h = (ctx.content_rect().height() - 150.0 - used).max(160.0);
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             let mut first = true;
             let mut grid = |ui: &mut egui::Ui, name: &str, range: std::ops::Range<usize>, ed: &mut FicheEdit, header: bool| {

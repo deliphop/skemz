@@ -2,7 +2,10 @@ SKEMZ pour macOS
 ================
 
 SKEMZ dessine des schémas techniques (flux de signal, câblage, régie).
-Tout reste sur votre Mac : pas de compte, pas de cloud, aucune connexion réseau.
+Tout reste sur votre Mac : pas de compte, pas de cloud, pas de serveur.
+SKEMZ fonctionne entièrement sans réseau. Il ne s'en sert que pour une chose,
+facultative : voir s'il existe une nouvelle version (une fois par jour au plus).
+Sans connexion, rien ne change, rien ne bloque.
 Compatible Mac Intel et Apple Silicon, macOS 11 ou plus récent.
 
 
@@ -77,6 +80,41 @@ du lien, bouton Épaisseur).
 À l'export PDF (Cmd+E), cases à cocher pour ajouter la liste du matériel, le
 tableau des connexions et le plan d'adressage IP (aussi en CSV pour Excel).
 Le plan d'adressage révèle le réseau : ne l'envoyer qu'aux bonnes personnes.
+
+
+MISES À JOUR
+------------
+Quand une nouvelle version existe, un petit cadre apparaît en bas à droite :
+« Mettre à jour » la télécharge, vérifie qu'elle vient bien de l'auteur
+(signature), la met en place, puis propose de redémarrer. Vos schémas et votre
+travail en cours sont conservés. « Plus tard » le fait disparaître.
+Elle ne s'installe toute seule que si SKEMZ.app est dans un dossier où vous
+pouvez écrire (Applications, avec un compte administrateur). Sinon : « Télécharger ».
+Pour ne plus vérifier : Fichier > décocher « Vérifier les mises à jour ».
+
+
+SCHÉMA DÉJÀ OUVERT PAR UN COLLÈGUE
+----------------------------------
+Sur un dossier partagé (SharePoint, OneDrive, disque réseau), si quelqu'un a déjà
+le schéma ouvert, SKEMZ le dit : « marie a ce schéma ouvert sur MAC-REGIE depuis
+25 min ». Choisir « Lecture seule » (on voit ses changements quand il enregistre ;
+Enregistrer propose un autre nom), ou « Ouvrir quand même » (le dernier qui
+enregistre écrase l'autre). Avec OneDrive, l'information peut mettre une minute
+à arriver : ce n'est qu'un avertissement.
+Un petit fichier caché « .nom.board.verrou » apparaît à côté du schéma tant qu'il
+est ouvert : c'est normal, il disparaît à la fermeture.
+
+
+INVENTAIRE GDM, FACULTATIF
+--------------------------
+Fichier > Base GDM… : importer un export de GDM (.xlsx). Il reste sur votre
+Mac (ni factures ni fournisseurs). Ensuite :
+- dans la fiche d'un objet, « Choisir dans la base GDM… » remplit fabricant,
+  modèle et prix d'achat ;
+- « Poser sur le schéma » dessine un rack (hashtag GDM) avec un bloc par appareil.
+Chaque secteur importe son propre export ; les imports s'additionnent.
+À l'export PDF (Cmd+E), « Aussi en classeur Excel » écrit un .xlsx à côté du PDF
+avec la liste du matériel et ses totaux en formules, pour la compta.
 
 
 AGENTS (CLAUDE DESKTOP), FACULTATIF

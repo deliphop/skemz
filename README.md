@@ -1,6 +1,6 @@
 # SKEMZ
 
-Schémas techniques (flux de signal, câblage, régie) sur un tableau blanc local, écrit en Rust avec egui. Pas de compte, pas de cloud, aucune connexion réseau.
+Schémas techniques (flux de signal, câblage, régie) sur un tableau blanc local, écrit en Rust avec egui. Pas de compte, pas de cloud, pas de serveur : SKEMZ fonctionne entièrement sans réseau. Le réseau ne sert qu'à une seule chose, facultative : vérifier et télécharger les mises à jour. Sans connexion, rien ne change, rien ne bloque, aucun message d'erreur.
 
 SKEMZ s'appelait « Tableau » jusqu'à la version 0.5.
 
@@ -36,7 +36,7 @@ Les versions à distribuer, une par système :
 
 Chaque paquet contient un guide en français pour le collègue (sources dans `distribution-guides/`). L'app n'étant pas signée (c'est payant chez Apple et Microsoft), macOS et Windows affichent un avertissement au premier lancement ; le guide explique comment passer outre.
 
-Rien n'est mis en ligne : on transmet les fichiers par mail, disque partagé ou clé USB.
+On transmet les fichiers par mail, disque partagé ou clé USB, ou on les publie sur GitHub : dans ce cas, SKEMZ propose lui-même la mise à jour aux collègues (voir **Mises à jour**).
 
 **Les construire.** Deux chemins :
 
@@ -117,6 +117,7 @@ Ajouter ou supprimer une ligne ou une colonne met les formules à jour, comme Ex
 | Entrées, Sorties, Prises réseau | Nombre de connecteurs dessinés à gauche, à droite et en haut (voir plus bas). |
 | Cartes réseau | Bouton **+ Ajouter une carte réseau** : une carte par réseau (Dante primaire, Dante secondaire, contrôle…), chacune avec son nom, son **réseau**, son adresse IP, son masque, sa passerelle, ses DNS, son VLAN, son adresse MAC et ses **ports** TCP/UDP (`53000/udp, 80/tcp` : OSC, page web… ; le protocole est facultatif). Contrôlés à la saisie : IPv4, masque `255.255.255.0` ou `/24`, plusieurs DNS séparés par des virgules, MAC `00:1A:2B:3C:4D:5E`. **Retirer** enlève une carte. |
 | N° de série, Prix (CHF), Notes | Le prix est un prix unitaire, écrit comme on veut (`1'250`, `1250.50`). |
+| Code-barre, Réf. GDM | L'étiquette d'inventaire et l'identifiant de l'appareil dans GDM, remplis quand on pose un rack depuis la base GDM. |
 
 Chaque champ a sa coche **Sur le schéma** : les champs cochés s'affichent sous l'objet, à l'écran et dans le PDF. Leur taille et leur gras se règlent dans **Réglages** (voir plus bas). Par défaut, seul le nom est coché (et l'IP d'une carte ajoutée). Avec plusieurs cartes, ou une carte qui a un nom, chaque carte fait une ligne : `Dante primaire : IP 10.104.0.10 · VLAN 104`.
 
@@ -131,11 +132,22 @@ Un fichier enregistré avant la 0.15 s'ouvre sans rien perdre : son adresse IP, 
 - **Liste du matériel** : regroupée par fabricant et modèle, avec quantité, noms, emplacements, prix unitaire et total. Les images sans fiche ne sont pas comptées, et la page dit combien il y en a.
 - **Tableau des connexions** : une ligne par flèche (repère, de, port, vers, port, signal, câble, longueur). Une flèche en embranchement part de la source de sa flèche mère.
 - **Plan d'adressage IP** : une ligne par carte réseau, rangées par réseau puis par adresse (colonnes Réseau et Carte dès qu'il y a des réseaux nommés ou plusieurs cartes) ; en rouge, celles qui ont un problème (IP en double dans le même réseau, passerelle hors réseau).
+- **Classeur Excel pour la compta** (`.xlsx`, à côté du PDF) : une feuille par tableau coché. Dans la liste du matériel, la colonne Total est une **formule** (`= Qté × Prix`) et la dernière ligne fait la **somme** : on peut corriger une quantité ou un prix dans Excel, tout se recalcule. Les prix sont des nombres au format `1'250.00`.
 - **CSV pour Excel** : les mêmes tableaux dans des fichiers à côté du PDF (`schema-materiel.csv`, `schema-connexions.csv`, `schema-adresses-ip.csv`). Séparateur `;`, UTF-8 : Excel les ouvre directement avec les accents. Les prix y sont écrits sans apostrophe (`1250`) pour qu'Excel les reconnaisse comme des nombres.
 
 Ces pages sont en A4 paysage, à la suite du schéma, numérotées. Avec **Sélection seulement**, les tableaux ne reprennent que la sélection.
 
 **Le plan d'adressage révèle l'architecture du réseau.** Le PDF et les CSV ne quittent la machine que si tu les envoies, mais un fichier `.board` contient aussi ces fiches : le partager, c'est partager les adresses.
+
+## Base GDM (inventaire du matériel)
+
+**Fichier > Base GDM…** importe un export de GDM (`.xlsx` tel que GDM le produit, ou `.csv`). SKEMZ n'en garde que : secteur, catégorie, description, marque, n° de série, code-barre, identifiant, prix et date d'achat, hashtags. **Ni factures, ni fournisseurs.** La base reste sur l'ordinateur (`base-gdm.json`, à côté de la session) et n'est jamais envoyée nulle part.
+
+- **Plusieurs secteurs.** Chacun n'exporte que ce à quoi il a accès (vidéo, son, lumière…). Les imports s'additionnent : un nouvel export d'un secteur déjà importé **remplace** l'ancien, un autre secteur **s'ajoute**. **Retirer** enlève une base.
+- **Catalogue dans la fiche.** Dans la fiche d'un objet, **Choisir dans la base GDM…** puis taper quelques mots (`RZ970`, `ptz panasonic`, `mélangeur` ; sans se soucier des accents ni des majuscules). Choisir un résultat remplit **fabricant, modèle et prix d'achat**. Le prix retenu est celui de l'achat le plus récent de ce modèle. Changer de modèle efface le n° de série, le code-barre et la référence GDM, qui désignaient un appareil précis.
+- **Poser un rack.** La fenêtre liste les **hashtags** de GDM (`#RACK_REGIEVIDEO_GS`…) avec leur nombre d'unités. **Poser sur le schéma** dessine une zone de fond titrée et un bloc par appareil, à droite de ce qui existe déjà. Chaque bloc a sa fiche : fabricant, modèle, n° de série, code-barre, réf. GDM, prix, et un nom numéroté. Les câbles sont laissés de côté, sauf si on coche **Poser aussi les câbles**. On relie ensuite les blocs à la main.
+
+**Prix d'achat, pas coût de production.** Le prix vient de la facture d'achat : c'est une **valeur à neuf**, pas ce que coûte le matériel à une production (amortissement, location interne). La liste du matériel et le classeur Excel additionnent ces prix d'achat ; à la compta de dire si c'est le chiffre qu'elle veut.
 
 ## Connecteurs, liens de plusieurs câbles, formes de fond
 
@@ -201,7 +213,7 @@ Les chemins après `"mcp"` sont les dossiers autorisés ; sans eux, l'agent peut
 
 Ensuite, demander par exemple : « Crée ~/Documents/regie.board et dessine… ». Les chemins sont absolus (ou commencent par `~`) et doivent être dans un dossier autorisé. Si le schéma est ouvert dans SKEMZ, l'app le **recharge toute seule** dès qu'il change sur le disque, et **Cmd+Z** annule ce que l'agent a fait. Si tu as des modifications non enregistrées, SKEMZ demande quelle version garder.
 
-**Outils proposés à l'agent** : `schema_creer`, `schema_lire` (fiches et alertes réseau comprises), `bibliotheque_lister`, `objet_ajouter` (symbole avec sa fiche ; `legende` = nom), `bloc_ajouter` (zone de fond comprise), `tableau_ajouter` (formules comprises), `relier` (avec étiquette, pointes `fin` / `deux` / `aucune`, pointillés, épaisseur (cran 1 à 6), nombre de câbles, n° de sortie et d'entrée, ou `NET 2` pour un port réseau), `fiche_modifier` (fiche d'un objet ou d'une flèche, mêmes contrôles que la fenêtre ; `cartes` pour plusieurs cartes réseau), `modifier` (texte, couleur, taille, opacité, plan ; pointes, pointillés, épaisseur et sens d'un lien), `reglages_schema` (épaisseur des liens, taille et gras de chaque champ), `supprimer`, `disposer` (rangement automatique dans le sens du signal), `exporter_pdf` (avec liste du matériel, connexions, plan d'adressage, CSV). Le serveur n'écrit que des fichiers `.board`, `.pdf` et les `.csv` à côté du PDF.
+**Outils proposés à l'agent** : `schema_creer`, `schema_lire` (fiches et alertes réseau comprises), `bibliotheque_lister`, `objet_ajouter` (symbole avec sa fiche ; `legende` = nom), `bloc_ajouter` (zone de fond comprise), `tableau_ajouter` (formules comprises), `relier` (avec étiquette, pointes `fin` / `deux` / `aucune`, pointillés, épaisseur (cran 1 à 6), nombre de câbles, n° de sortie et d'entrée, ou `NET 2` pour un port réseau), `fiche_modifier` (fiche d'un objet ou d'une flèche, mêmes contrôles que la fenêtre ; `cartes` pour plusieurs cartes réseau), `modifier` (texte, couleur, taille, opacité, plan ; pointes, pointillés, épaisseur et sens d'un lien), `reglages_schema` (épaisseur des liens, taille et gras de chaque champ), `supprimer`, `disposer` (rangement automatique dans le sens du signal), `exporter_pdf` (avec liste du matériel, connexions, plan d'adressage, CSV, classeur Excel). Le serveur n'écrit que des fichiers `.board`, `.pdf` et les `.csv` et `.xlsx` à côté du PDF.
 
 **Attention aux fiches** : un agent qui lit un schéma lit aussi ses adresses IP, MAC et numéros de série, et les envoie au fournisseur du modèle. Ne pas brancher l'agent sur des schémas dont le plan d'adressage est confidentiel.
 
@@ -210,22 +222,53 @@ Ensuite, demander par exemple : « Crée ~/Documents/regie.board et dessine… �
 - **Tes tableaux** : fichiers `.board` là où tu les enregistres. C'est du JSON lisible, que tu peux sauvegarder, versionner avec git ou ouvrir dans un éditeur de texte. Les images importées sont dedans (en base64) : un fichier se partage seul. Une image de plus de 3000 px est réduite à l'import.
 - **Compatibilité** : un fichier sans image ni texte mis en forme reste au format 1, lisible par la version 0.3. Avec ces nouveautés, il passe au format 2, que la 0.3 refusera d'ouvrir. Un fichier qui contient un tableau passe au format 3 : les versions avant la 0.10 refusent de l'ouvrir (avec un message clair). Les fiches (0.12) et l'opacité (0.11) ne changent pas le format : une version plus ancienne ouvre le fichier mais **ne les voit pas, et les perd si elle enregistre**. Mettre à jour tous les postes de l'équipe en même temps.
 - **La bibliothèque** : un dossier d'images ordinaire (voir plus haut). Son emplacement, s'il a été changé, est noté dans `reglages.json`, à côté de la session.
+- **Base GDM et mises à jour** : `base-gdm.json` (l'inventaire importé) et `mises-a-jour.json` (vérification active ou non, date de la dernière), à côté de la session.
+- **Verrou de présence** : quand un schéma est ouvert, un petit fichier caché `.nom-du-schema.board.verrou` est posé à côté (voir plus bas). Il disparaît à la fermeture.
 - **La session en cours** : `~/Library/Application Support/SKEMZ/session.json`, réécrite quelques secondes après chaque modification et à la fermeture. Au lancement suivant, tu retrouves exactement ton travail, même non enregistré. Au premier lancement, SKEMZ reprend la session laissée par l'ancienne app « Tableau ».
 
-Rien d'autre n'est écrit nulle part, et rien ne sort de la machine (sauf ce que tu choisis de montrer à un agent, voir MCP).
+Rien d'autre n'est écrit nulle part, et rien de tes schémas ne sort de la machine (sauf ce que tu choisis de montrer à un agent, voir MCP).
 
-## Vérifier toi-même l'absence de réseau
+## Schéma ouvert par un collègue (verrou de présence)
+
+Sur un dossier partagé (SharePoint, OneDrive, disque réseau), deux personnes peuvent ouvrir le même `.board`, et le dernier qui enregistre écrase le travail de l'autre. Pour l'éviter, SKEMZ pose à l'ouverture un petit fichier caché à côté du schéma : qui, sur quelle machine, depuis quand. Il le rafraîchit chaque minute et l'enlève à la fermeture.
+
+Si quelqu'un d'autre l'a déjà ouvert, SKEMZ le dit avant d'ouvrir : « marie a ce schéma ouvert sur MAC-REGIE depuis 25 min », avec trois choix :
+
+- **Lecture seule** : on voit le schéma, et il se met à jour tout seul quand le collègue enregistre. **Enregistrer** propose un autre nom. Le mot **Lecture seule** reste affiché en bas ; un clic dessus permet de modifier quand même.
+- **Ouvrir quand même** : à vos risques ; SKEMZ le rappelle en bas.
+- **Annuler**.
+
+Ce n'est **pas une protection**, c'est un avertissement entre collègues :
+
+- Le fichier de verrou voyage avec la synchronisation : sur OneDrive ou SharePoint, il peut mettre quelques secondes, voire une minute, à arriver chez l'autre. Deux personnes qui ouvrent dans la même minute ne se verront pas.
+- Un verrou sans nouvelles depuis 5 minutes (SKEMZ planté, ordinateur éteint, synchro coupée) est ignoré.
+- La même personne sur la même machine n'est jamais bloquée par son propre verrou.
+- Un agent (MCP) ne regarde pas le verrou.
+
+## Mises à jour
+
+Une fois par jour au plus, au lancement, SKEMZ demande à GitHub s'il existe une version plus récente. C'est **la seule** connexion qu'il fait. Sans réseau, derrière un pare-feu, ou si GitHub ne répond pas : rien ne s'affiche, rien ne bloque.
+
+S'il y en a une, un petit cadre apparaît en bas à droite : « SKEMZ 0.18 est disponible », avec **Mettre à jour**, **Nouveautés** (la page de la version) et **Plus tard**. **Mettre à jour** télécharge le paquet de ce système, **vérifie sa signature**, remplace le programme et propose **Redémarrer maintenant**. Les schémas, la bibliothèque, la base GDM et la session ne sont pas touchés ; le travail en cours est retrouvé au redémarrage.
+
+- **Signature.** Chaque paquet publié est signé avec une clé [minisign](https://jedisct1.github.io/minisign/) que seul l'auteur détient ; la clé publique est inscrite dans le programme. Un paquet dont la signature ne correspond pas (fichier abîmé, compte GitHub piraté) est **refusé et rien n'est installé**. Sans signature, pas de mise à jour automatique : seulement **Télécharger**, qui ouvre la page dans le navigateur.
+- **Ce qui se met à jour tout seul** : l'app installée avec l'installateur Windows, la version portable Windows (si son dossier est modifiable), l'AppImage Linux, `SKEMZ.app` sur Mac (si son dossier est modifiable : `/Applications` l'est pour un compte administrateur). Ailleurs (dossier protégé, version compilée à la main), SKEMZ propose **Télécharger** à la place.
+- **Couper la vérification** : **Fichier > Vérifier les mises à jour** (case à décocher). **Fichier > Rechercher une mise à jour** vérifie tout de suite, et dit cette fois si l'on est à jour ou si GitHub est injoignable.
+
+## Vérifier toi-même l'usage du réseau
+
+Le seul code réseau est dans `src/maj.rs` (bibliothèque `ureq`, chiffrement `rustls`). Il n'est appelé que par la vérification des mises à jour :
 
 ```sh
-cargo tree -e normal | grep -iE "reqwest|hyper|ureq|curl|rustls|openssl|tokio|socket2" || echo "aucune crate réseau"
-grep -rnE "TcpStream|UdpSocket|std::net" src/ || echo "aucun usage réseau"
+grep -rnE "ureq|TcpStream|UdpSocket|std::net" src/ | grep -v "^src/maj.rs"   # ne doit rien afficher
+grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 ```
 
-Pour une preuve à l'exécution : lance l'app, puis dans un Terminal `lsof -i -a -c skemz` ne doit rien afficher.
+À l'exécution : décocher **Vérifier les mises à jour**, relancer, puis `lsof -i -a -c skemz` (Mac, Linux) ne doit rien afficher. Avec la case cochée, on voit au plus une connexion à `api.github.com` au lancement, une fois par jour.
 
-## Limites connues (version 0.16)
+## Limites connues (version 0.17)
 
-- Un seul utilisateur, pas de collaboration.
+- Un seul utilisateur à la fois par schéma : pas d'édition à plusieurs. Le verrou de présence prévient, il n'empêche pas.
 - La mise en forme s'applique au bloc entier : pas de gras sur un seul mot.
 - Une ligne de liste trop longue revient à la marge gauche (pas de retrait suspendu).
 - Coller une image depuis le presse-papiers n'est pas pris en charge : passer par l'import ou le glisser-déposer.
@@ -243,7 +286,7 @@ Pour une preuve à l'exécution : lance l'app, puis dans un Terminal `lsof -i -a
 - Un port réseau est rattaché à la carte de même numéro (NET 2 = carte 2) : retirer une carte décale les suivantes, et les liens restent sur leur numéro de port. Plusieurs ports pour une même carte (deux prises en redondance sur une seule IP) : saisir le nombre de ports à la main, le nom de carte n'apparaît alors que sur les premiers.
 - Avec beaucoup de connecteurs serrés, les pointes des liens se touchent : agrandir l'objet.
 - Le tableau des connexions ne détaille pas un lien de 10 câbles en 10 lignes (choix voulu : une ligne avec la quantité).
-- Un lien n'a que trois allures (→, ↔, —) en trait plein ou pointillé : pas d'épaisseur réglable, pas de pointe pleine, pas de rond ou de carré au bout.
+- Un lien n'a que trois allures (→, ↔, —) en trait plein ou pointillé, en 6 épaisseurs : pas de pointe pleine, pas de rond ou de carré au bout.
 - Au-delà de quelques centaines de flèches, le recalcul pendant un déplacement peut ralentir.
 - Ouvrir un `.board` par double-clic : Windows (avec l'installateur) et Mac (depuis la 0.10.2). Pas sous Linux avec l'AppImage : passer par **Fichier > Ouvrir**.
 - Windows : testée sous Wine (Linux), installateur compris, jamais sur un vrai PC Windows.
@@ -261,6 +304,8 @@ Pour une preuve à l'exécution : lance l'app, puis dans un Terminal `lsof -i -a
 - Les lignes de fiche sous un objet ne sont pas cliquables et ne comptent pas pour les repères d'alignement. Un objet posé juste en dessous peut les recouvrir.
 - Tableau des connexions : les ports sont du texte libre, SKEMZ ne vérifie pas qu'un port est utilisé deux fois.
 - Liste du matériel : les objets sont regroupés par fabricant et modèle exactement (« AW-UE150 » et « AWUE150 » font deux lignes).
+- Base GDM : lue depuis un export, jamais depuis GDM directement (pas de connexion) : refaire l'export pour avoir les dernières entrées. Un rack posé l'est en grille, sans câblage ni ordre dans la baie. La colonne identifiant doit s'appeler « ID » ou être la dernière colonne sans titre, comme dans l'export actuel ; si GDM change son export, l'import peut demander une adaptation.
+- Mises à jour : il faut que les paquets soient publiés sur GitHub **avec leur fichier `.minisig`**, sinon SKEMZ se contente de proposer le téléchargement. Une mise à jour ne revient pas en arrière : pour reprendre une ancienne version, la télécharger à la main.
 - L'historique d'annulation garde les 200 dernières étapes et ne survit pas à la fermeture.
 
 ## Structure du code
@@ -280,6 +325,9 @@ Pour une preuve à l'exécution : lance l'app, puis dans un Terminal `lsof -i -a
 - `src/fiche.rs` : fiches (champs, contrôles, numérotation), liste du matériel, connexions, plan d'adressage, CSV, testé.
 - `src/fiche_ui.rs` : fenêtre Fiche et lignes affichées sous les objets.
 - `src/rapport.rs` : pages de tableaux du PDF et assemblage d'un PDF de plusieurs pages.
+- `src/gdm.rs` : lecture des exports GDM (xlsx, csv), bases, catalogue des modèles, racks, testé ; `src/gdm_ui.rs` : fenêtre Base GDM et recherche depuis la fiche.
+- `src/maj.rs` : mises à jour (GitHub, signature minisign, remplacement du programme), testé ; `src/maj_ui.rs` : le cadre en bas à droite. Le seul code qui touche au réseau.
+- `src/verrou.rs` : verrou de présence, testé ; sa fenêtre est dans `src/disk_ui.rs`.
 - `src/mcp.rs` : serveur MCP (JSON-RPC sur l'entrée/sortie standard), testé.
 - `src/layer_ui.rs`, `src/disk_ui.rs` : menus Opacité et Ordre, rechargement d'un fichier modifié ailleurs.
 - `src/ouverture.rs` : fichiers ouverts depuis le Finder (macOS).

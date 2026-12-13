@@ -1,6 +1,6 @@
 [package]
 name = "skemz"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 description = "SKEMZ : schémas techniques, tableau blanc local, sans réseau"
 
@@ -18,6 +18,17 @@ pdf-writer = "0.12"
 svg2pdf = { version = "0.13", default-features = false, features = ["text", "image"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
 usvg = { version = "0.45", default-features = false, features = ["text"] }
+# Lecture des exports GDM (.xlsx) et export Excel pour la compta.
+calamine = { version = "0.40", default-features = false }
+rust_xlsxwriter = { version = "0.106", default-features = false }
+# Mise à jour : le SEUL usage du réseau (GitHub, facultatif), paquets
+# vérifiés par une signature minisign avant installation.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+minisign-verify = "0.3"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+# Nom de la machine, pour le verrou de présence.
+gethostname = "1.1"
 
 # Boîtes de dialogue natives "Ouvrir / Enregistrer" (AppKit sur macOS).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]

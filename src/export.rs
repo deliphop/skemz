@@ -54,11 +54,13 @@ pub struct Options {
     pub ip_plan: bool,
     /// Les mêmes tableaux en CSV à côté du PDF (écrits par l'appelant).
     pub csv: bool,
+    /// Les mêmes tableaux dans un classeur Excel (.xlsx) à côté du PDF.
+    pub excel: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { paper: Paper::Fit, orientation: Orientation::Auto, only_selection: false, bom: false, connections: false, ip_plan: false, csv: false }
+        Options { paper: Paper::Fit, orientation: Orientation::Auto, only_selection: false, bom: false, connections: false, ip_plan: false, csv: false, excel: false }
     }
 }
 
@@ -622,6 +624,68 @@ pub fn reports(board: &Board, selection: &[Id], opts: Options) -> Vec<Report> {
 pub fn csv_files(pdf: &std::path::Path, reports: &[Report]) -> Vec<(std::path::PathBuf, String)> {
     let stem = pdf.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "schema".into());
     reports.iter().map(|r| (pdf.with_file_name(format!("{stem}-{}.csv", r.file_suffix)), fiche::to_csv(r))).collect()
+}
+
+/// Classeur Excel : un onglet par tableau, nombres en vrais nombres, et
+/// pour la liste du matériel, total de chaque ligne et total général en
+/// formules (la compta peut changer un prix, tout se recalcule).
+pub fn xlsx_bytes(reports: &[Report]) -> Result<Vec<u8>, String> {
+    use rust_xlsxwriter::{Format, Formula, Workbook};
+    let err = |e: rust_xlsxwriter::XlsxError| format!("Classeur Excel : {e}");
+    let mut wb = Workbook::new();
+    let bold = Format::new().set_bold();
+    let money = Format::new().set_num_format("#,##0.00");
+    let money_bold = Format::new().set_num_format("#,##0.00").set_bold();
+    for r in reports {
+        // Nom d'onglet : 31 caractères au plus, sans : \ / ? * [ ].
+        let name: String = r.title.chars().filter(|c| !":\\/?*[]".contains(*c)).take(31).collect();
+        let ws = wb.add_worksheet();
+        ws.set_name(&name).map_err(err)?;
+        for (c, h) in r.headers.iter().enumerate() {
+            ws.write_string_with_format(0, c as u16, *h, &bold).map_err(err)?;
+        }
+        let col = |h: &str| r.headers.iter().position(|x| *x == h);
+        let (qty, unit, total) = (col("Qté"), col("Prix unitaire"), col("Total"));
+        let is_bom = r.file_suffix == "materiel";
+        let letter = |c: usize| ((b'A' + c as u8) as char).to_string();
+        for (i, row) in r.rows.iter().enumerate() {
+            let x = (i + 1) as u32;
+            for (c, v) in row.iter().enumerate() {
+                let money_col = Some(c) == unit || Some(c) == total;
+                if is_bom && Some(c) == total
+                    && let (Some(q), Some(u)) = (qty, unit)
+                    && crate::table::parse_number(&row[u]).is_some()
+                {
+                    let f = Formula::new(format!("={}{}*{}{}", letter(q), x + 1, letter(u), x + 1));
+                    ws.write_formula_with_format(x, c as u16, f, &money).map_err(err)?;
+                    continue;
+                }
+                match crate::table::parse_number(v).filter(|_| r.numeric.contains(&c)) {
+                    Some(n) if money_col => ws.write_number_with_format(x, c as u16, n, &money).map(|_| ()),
+                    Some(n) => ws.write_number(x, c as u16, n).map(|_| ()),
+                    None if !v.is_empty() => ws.write_string(x, c as u16, v).map(|_| ()),
+                    None => Ok(()),
+                }
+                .map_err(err)?;
+            }
+        }
+        if let Some(t) = &r.total {
+            let x = (r.rows.len() + 1) as u32;
+            let last = r.rows.len() as u32 + 1;
+            for (c, v) in t.iter().enumerate() {
+                if is_bom && !r.rows.is_empty() && (Some(c) == qty || Some(c) == total) {
+                    let f = Formula::new(format!("=SUM({}2:{}{last})", letter(c), letter(c)));
+                    let fmt = if Some(c) == total { &money_bold } else { &bold };
+                    ws.write_formula_with_format(x, c as u16, f, fmt).map_err(err)?;
+                } else if !v.is_empty() {
+                    ws.write_string_with_format(x, c as u16, v, &bold).map_err(err)?;
+                }
+            }
+        }
+        ws.set_freeze_panes(1, 0).map_err(err)?;
+        ws.autofit();
+    }
+    wb.save_to_buffer().map_err(err)
 }
 
 /// PDF du schéma, suivi des pages de tableaux demandées. `doc` : nom du

@@ -322,7 +322,7 @@ fn tools() -> Value {
         {
             "name": "exporter_pdf",
             "title": "Exporter en PDF",
-            "description": "Exporte le schéma en PDF vectoriel. Pages en plus, d'après les fiches : materiel (liste du matériel avec quantités et prix), connexions (liste de câblage), adresses_ip (plan d'adressage). csv=true écrit aussi ces tableaux en CSV (Excel) à côté du PDF.",
+            "description": "Exporte le schéma en PDF vectoriel. Pages en plus, d'après les fiches : materiel (liste du matériel avec quantités et prix), connexions (liste de câblage), adresses_ip (plan d'adressage). csv=true écrit aussi ces tableaux en CSV à côté du PDF ; excel=true dans un classeur .xlsx (prix et totaux en formules, pour la compta).",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "sortie": {"type": "string", "description": "Chemin absolu du PDF à écrire (.pdf)."},
@@ -331,7 +331,8 @@ fn tools() -> Value {
                 "materiel": {"type": "boolean"},
                 "connexions": {"type": "boolean"},
                 "adresses_ip": {"type": "boolean"},
-                "csv": {"type": "boolean"}
+                "csv": {"type": "boolean"},
+                "excel": {"type": "boolean", "description": "Écrit aussi un classeur Excel (.xlsx) à côté du PDF : un onglet par tableau, prix et totaux en formules."}
             }, "required": ["fichier", "sortie"]}
         }
     ])
@@ -1033,6 +1034,7 @@ fn exporter_pdf(a: &Value) -> Result<String, String> {
         connections: flag("connexions"),
         ip_plan: flag("adresses_ip"),
         csv: flag("csv"),
+        excel: flag("excel"),
         ..Default::default()
     };
     let doc = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1044,6 +1046,12 @@ fn exporter_pdf(a: &Value) -> Result<String, String> {
             files::write_bytes_atomic(&p, text.as_bytes()).map_err(|e| format!("Écriture de {} impossible : {e}", p.display()))?;
             msg.push_str(&format!("\nCSV écrit : {}", p.display()));
         }
+    }
+    if opts.excel && opts.any_report() {
+        let p = out.with_extension("xlsx");
+        let bytes = export::xlsx_bytes(&export::reports(&b, &[], opts))?;
+        files::write_bytes_atomic(&p, &bytes).map_err(|e| format!("Écriture de {} impossible : {e}", p.display()))?;
+        msg.push_str(&format!("\nExcel écrit : {}", p.display()));
     }
     Ok(msg)
 }
@@ -1321,8 +1329,23 @@ mod tests {
         let (_, t) = tool("schema_lire", json!({"fichier": fs}));
         assert!(t.contains("alertes_reseau") && t.contains("Cat6A"), "{t}");
         let out = d.join("reseau.pdf");
-        let (err, t) = tool("exporter_pdf", json!({"fichier": fs, "sortie": out.to_str().unwrap(), "materiel": true, "connexions": true, "adresses_ip": true, "csv": true}));
-        assert!(!err, "{t}");
+        let (err, t) = tool("exporter_pdf", json!({"fichier": fs, "sortie": out.to_str().unwrap(), "materiel": true, "connexions": true, "adresses_ip": true, "csv": true, "excel": true}));
+        assert!(!err && t.contains("Excel écrit"), "{t}");
+        // Le classeur pour la compta : une feuille par tableau, totaux en formules.
+        {
+            use calamine::{Reader, open_workbook_auto};
+            let mut wb = open_workbook_auto(d.join("reseau.xlsx")).unwrap();
+            let names = wb.sheet_names();
+            assert_eq!(names.len(), 3, "{names:?}");
+            let bom = names[0].clone();
+            let f = wb.worksheet_formula(&bom).unwrap();
+            let formulas: Vec<String> = f.rows().flatten().filter(|c| !c.is_empty()).cloned().collect();
+            assert!(formulas.iter().any(|c| c.starts_with("A") && c.contains("*F")), "{formulas:?}");
+            assert!(formulas.iter().any(|c| c.starts_with("SUM(")), "{formulas:?}");
+            let v = wb.worksheet_range(&bom).unwrap();
+            let cells: Vec<String> = v.rows().flatten().map(|c| c.to_string()).collect();
+            assert!(cells.iter().any(|c| c == "8900"), "{cells:?}");
+        }
         let pdf = std::fs::read(&out).unwrap();
         let raw = String::from_utf8_lossy(&pdf);
         assert!(raw.contains("/Count 4"), "schéma + 3 pages");

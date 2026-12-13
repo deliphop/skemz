@@ -1,0 +1,44 @@
+SKEMZ 0.17.0
+
+Le format des fichiers ne change pas : un schéma de la 0.17 s'ouvre dans la
+0.16, qui conserve les deux nouveaux champs de fiche (code-barre, réf. GDM)
+sans les afficher.
+
+Nouveautés depuis la 0.16
+
+Inventaire GDM
+- Fichier > Base GDM… : importer un export de GDM (.xlsx). Ni factures ni
+  fournisseurs ne sont lus. La base reste sur l'ordinateur.
+- Plusieurs secteurs : chacun importe son export, les bases s'additionnent ;
+  un nouvel export du même secteur remplace l'ancien.
+- Dans la fiche d'un objet : « Choisir dans la base GDM… », taper quelques
+  mots, et fabricant, modèle et prix d'achat se remplissent.
+- Poser un rack : choisir un hashtag GDM (#RACK_REGIEVIDEO_GS…), SKEMZ
+  dessine une zone avec un bloc par appareil, fiche remplie (n° de série,
+  code-barre, réf. GDM, prix). Câbles laissés de côté, sauf si on les coche.
+- Deux nouveaux champs de fiche : code-barre et réf. GDM.
+
+Pour la compta
+- À l'export PDF : « Aussi en classeur Excel ». Un .xlsx à côté du PDF, une
+  feuille par tableau ; dans la liste du matériel, totaux en formules (on
+  corrige une quantité dans Excel, tout se recalcule).
+- Attention : ce sont des prix d'ACHAT (valeur à neuf), pas un coût de
+  location ou d'amortissement pour une production.
+
+Travail à plusieurs sur un dossier partagé
+- Verrou de présence : si un collègue a déjà le schéma ouvert, SKEMZ le dit
+  (« marie a ce schéma ouvert sur MAC-REGIE depuis 25 min ») et propose
+  Lecture seule, Ouvrir quand même ou Annuler. C'est un avertissement, pas
+  une protection : avec OneDrive/SharePoint, l'information peut mettre une
+  minute à arriver.
+
+Mises à jour
+- Un petit cadre en bas à droite annonce une nouvelle version publiée sur
+  GitHub. « Mettre à jour » l'installe d'un clic, après avoir vérifié sa
+  signature, puis propose de redémarrer. Travail en cours conservé.
+- C'est le seul usage du réseau, une fois par jour au plus. Sans connexion,
+  rien ne change. Fichier > « Vérifier les mises à jour » pour couper.
+- Cette 0.17 s'installe encore à la main ; les suivantes viendront seules.
+
+Agent (extension Claude)
+- exporter_pdf peut écrire le classeur Excel.

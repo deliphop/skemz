@@ -68,6 +68,19 @@ pub fn pick_image() -> Option<PathBuf> {
     rfd::FileDialog::new().add_filter("Image", &crate::images::EXTENSIONS).pick_file()
 }
 
+/// Dialogue « Ouvrir » pour un autre type de fichier (export GDM…).
+/// Sans boîte de dialogue (essais) : variable SKEMZ_PICK.
+pub fn pick_any(filters: &[(&str, &[&str])]) -> Option<PathBuf> {
+    if without_dialogs() {
+        return std::env::var_os("SKEMZ_PICK").map(PathBuf::from).filter(|p| p.exists());
+    }
+    let mut d = rfd::FileDialog::new();
+    for (name, ext) in filters {
+        d = d.add_filter(*name, ext);
+    }
+    d.pick_file()
+}
+
 /// Dialogue « Enregistrer le PDF ».
 pub fn pick_save_pdf(name: &str, dir: Option<&Path>) -> Option<PathBuf> {
     if without_dialogs() {
