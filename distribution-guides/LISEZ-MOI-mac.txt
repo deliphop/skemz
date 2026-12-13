@@ -1,0 +1,91 @@
+SKEMZ pour macOS
+================
+
+SKEMZ dessine des schémas techniques (flux de signal, câblage, régie).
+Tout reste sur votre Mac : pas de compte, pas de cloud, aucune connexion réseau.
+Compatible Mac Intel et Apple Silicon, macOS 11 ou plus récent.
+
+
+INSTALLER
+---------
+1. Décompresser le fichier .zip (double-clic).
+2. Glisser SKEMZ.app dans le dossier Applications.
+3. Le premier lancement demande une manipulation, une seule fois (ci-dessous).
+
+Ouvrir un schéma : double-clic sur le fichier .board, ou clic droit > Ouvrir avec >
+SKEMZ, ou dans SKEMZ : Fichier > Ouvrir (Cmd+O). Le Finder découvre SKEMZ à son
+premier lancement : lancer l'app une fois avant de double-cliquer un schéma.
+Si un .board s'ouvre encore avec une autre app : clic droit > Lire les informations >
+Ouvrir avec : SKEMZ > « Tout modifier… ».
+
+
+PREMIER LANCEMENT : L'AVERTISSEMENT D'APPLE
+-------------------------------------------
+SKEMZ n'est pas signé auprès d'Apple (c'est payant). Au premier lancement, macOS
+affiche un message du type « Apple ne peut pas vérifier que SKEMZ ne contient pas
+de logiciel malveillant ». C'est normal. Pour l'ouvrir :
+
+macOS 15 (Sequoia) et plus récent :
+  1. Double-cliquer sur SKEMZ, puis cliquer sur « Terminé » (pas « Placer dans la corbeille »).
+  2. Ouvrir Réglages Système > Confidentialité et sécurité.
+  3. Descendre jusqu'à la section Sécurité : une ligne indique que SKEMZ a été bloqué.
+     Cliquer sur « Ouvrir quand même », puis s'identifier (mot de passe ou Touch ID).
+  4. Relancer SKEMZ et confirmer « Ouvrir ».
+  Le bouton « Ouvrir quand même » reste disponible environ une heure après la
+  tentative bloquée. S'il n'apparaît plus, refaire l'étape 1.
+
+macOS 14 (Sonoma) et plus ancien :
+  Clic droit (ou Ctrl+clic) sur SKEMZ > Ouvrir > Ouvrir.
+
+Si rien ne fonctionne (méthode de secours, dans le Terminal) :
+  xattr -dr com.apple.quarantine /Applications/SKEMZ.app
+
+Cette étape n'est à faire qu'une fois. Bon à savoir : une app copiée depuis une clé
+USB ou un disque réseau ne déclenche en général pas cet avertissement ; une app reçue
+par mail, navigateur ou AirDrop, si.
+
+
+UTILISATION
+-----------
+Survoler un bloc fait apparaître des « + » pour créer le bloc suivant relié par une
+flèche. Double-clic pour écrire. Cmd+E pour exporter en PDF.
+Les schémas s'enregistrent en fichiers .board, à partager tels quels.
+Bibliothèque (Cmd+L) : symboles prêts à glisser sur le schéma. Pour partager les
+mêmes objets avec l'équipe : Options > Changer d'emplacement, puis choisir un
+dossier commun (disque réseau, dossier synchronisé).
+Tableau (touche G) : double-clic dans une case pour écrire, Tab pour avancer.
+Des cases copiées dans Excel se collent avec Cmd+V. Calculs : =SOMME(B2:B8), =B2*C2…
+Opacité et ordre des calques : menus « Opacité » et « Ordre » au-dessus de la sélection.
+Connecteurs : dans la fiche d'un objet, Entrées / Sorties = nombre de
+connecteurs numérotés ; on y lâche les liens. Fiche d'un lien : Nombre de
+câbles (ex. 10) = un seul trait pour 10 câbles. Bouton Fond sur un
+rectangle : zone de fond où l'on ne peut pas accrocher de lien.
+Liens : sélectionner un lien pour choisir → (sens du signal), ↔ (deux sens)
+ou — (sans sens, ex. réseau), et le pointillé (sans fil).
+Fiche : double-clic sur un symbole (ou sur une flèche) pour noter nom, modèle,
+prix… Les champs cochés s'affichent sur le schéma.
+Réseau : « + Ajouter une carte réseau » dans la fiche, une carte par réseau
+(Dante primaire, secondaire, contrôle…) avec son IP, masque, DNS, VLAN, MAC.
+Donner un nom au réseau : une IP n'est en double que dans un même réseau.
+Chaque carte = un port réseau en haut de l'objet (NET 1, NET 2…) ; champ
+« Prises réseau » pour en mettre plus (24 sur un switch).
+Une carte peut aussi noter ses ports TCP/UDP (OSC 53000/udp, web 80/tcp…).
+Réglages (bouton à côté de Fichier) : épaisseur des liens (6 crans), taille
+des étiquettes, taille et gras de chaque champ affiché sous les objets.
+Enregistrés dans le schéma. Un lien peut avoir sa propre épaisseur (barre
+du lien, bouton Épaisseur).
+À l'export PDF (Cmd+E), cases à cocher pour ajouter la liste du matériel, le
+tableau des connexions et le plan d'adressage IP (aussi en CSV pour Excel).
+Le plan d'adressage révèle le réseau : ne l'envoyer qu'aux bonnes personnes.
+
+
+AGENTS (CLAUDE DESKTOP), FACULTATIF
+-----------------------------------
+SKEMZ peut être piloté par un agent IA qui dessine un schéma à partir d'une
+demande en langage courant. Désactivé tant que vous ne l'ajoutez pas.
+Attention : ce que l'agent lit part chez le fournisseur de son modèle,
+fiches comprises (adresses IP, MAC, numéros de série).
+Installation : double-cliquer sur SKEMZ-x.y.z.mcpb, puis « Installer » dans
+Claude Desktop. Choisir les dossiers où Claude a le droit de travailler
+(par défaut : Documents) ; SKEMZ refuse tout le reste.
+Pour l'éteindre ou le rallumer : Claude > Paramètres > Extensions > SKEMZ.

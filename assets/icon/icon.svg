@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- SKEMZ : une route coudée en forme de S, d'un point (départ) à un bloc (arrivée).
+       Le dessin est symétrique par demi-tour autour du centre (512, 512). -->
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2D35"/>
+      <stop offset="1" stop-color="#14161B"/>
+    </linearGradient>
+    <linearGradient id="bord" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5A5F6B"/>
+      <stop offset="1" stop-color="#2C2F37"/>
+    </linearGradient>
+    <filter id="ombre" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#fond)" filter="url(#ombre)"/>
+  <!-- Liseré clair : l'icône reste visible sur un Dock sombre. -->
+  <rect x="106" y="106" width="812" height="812" rx="180" fill="none" stroke="url(#bord)" stroke-width="12"/>
+  <path d="M 690 330 L 424 330 Q 364 330 364 390 L 364 452 Q 364 512 424 512 L 600 512 Q 660 512 660 572 L 660 634 Q 660 694 600 694 L 334 694"
+        fill="none" stroke="#FFB020" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="690" cy="330" r="62" fill="#FFFFFF"/>
+  <rect x="279" y="639" width="110" height="110" rx="20" fill="#FFFFFF"/>
+</svg>

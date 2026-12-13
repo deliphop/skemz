@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="130" height="200" viewBox="0 0 130 200">
+  <g stroke="#7C8290" stroke-width="3" stroke-linecap="round"><path d="M 8 176 L 120 40"/></g>
+  <path d="M 116 36 L 126 30 L 124 44 Z" fill="#4A4F5B"/>
+  <g transform="translate(25 0)">
+  <path d="M 40 4 C 30 4 30 16 36 18 L 36 30 L 44 30 L 44 18 C 50 16 50 4 40 4 Z" fill="#2B2E36"/>
+  <rect x="36" y="28" width="8" height="54" fill="#4A4F5B"/>
+  <path d="M 40 76 C 22 76 14 84 16 100 C 17 108 26 112 26 120 C 26 128 10 132 10 158 C 10 184 26 194 40 194 C 54 194 70 184 70 158 C 70 132 54 128 54 120 C 54 112 63 108 64 100 C 66 84 58 76 40 76 Z" fill="#2B2E36"/>
+  <g fill="#15171C"><path d="M 28 116 q 4 6 0 14 q 3 -7 0 -14 Z"/><path d="M 52 116 q -4 6 0 14 q -3 -7 0 -14 Z"/></g>
+  <path d="M 27 114 C 30 120 30 126 27 132" stroke="#15171C" stroke-width="3" fill="none"/>
+  <path d="M 53 114 C 50 120 50 126 53 132" stroke="#15171C" stroke-width="3" fill="none"/>
+  <rect x="30" y="140" width="20" height="5" rx="2" fill="#FFB020"/>
+  <path d="M 36 170 L 44 170 L 42 188 L 38 188 Z" fill="#4A4F5B"/>
+  <g stroke="#DCE3EC" stroke-width="1"><path d="M 38.5 30 L 38.5 168"/><path d="M 41.5 30 L 41.5 168"/></g>
+  </g>
+</svg>

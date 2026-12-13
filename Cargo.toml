@@ -1,0 +1,39 @@
+[package]
+name = "skemz"
+version = "0.16.0"
+edition = "2024"
+description = "SKEMZ : schémas techniques, tableau blanc local, sans réseau"
+
+[dependencies]
+base64 = "0.22"
+# glow = rendu OpenGL. Aucune fonctionnalité réseau n'est activée.
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "clipboard"] }
+egui = { version = "0.37.0", features = ["serde"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "raster-images"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+# Assemblage du PDF de plusieurs pages (schéma + tableaux).
+pdf-writer = "0.12"
+svg2pdf = { version = "0.13", default-features = false, features = ["text", "image"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout"] }
+usvg = { version = "0.45", default-features = false, features = ["text"] }
+
+# Boîtes de dialogue natives "Ouvrir / Enregistrer" (AppKit sur macOS).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+rfd = "0.17"
+
+# macOS : recevoir les fichiers ouverts depuis le Finder (événement Apple).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+# Linux : fenêtres X11 et Wayland ; boîtes de dialogue via le « portail »
+# du bureau (GNOME, KDE…), sans dépendre de GTK à la compilation.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "clipboard", "x11", "wayland"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "pollster"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

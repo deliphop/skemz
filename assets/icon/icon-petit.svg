@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Variante 16/32 px : fond plus grand, traits plus épais, écarts plus larges. -->
+  <rect x="48" y="48" width="928" height="928" rx="210" fill="#1B1D23" stroke="#4A4E59" stroke-width="40"/>
+  <path d="M 740 280 L 380 280 Q 290 280 290 370 L 290 422 Q 290 512 380 512 L 644 512 Q 734 512 734 602 L 734 654 Q 734 744 644 744 L 284 744"
+        fill="none" stroke="#FFB020" stroke-width="124" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="740" cy="280" r="96" fill="#FFFFFF"/>
+  <rect x="200" y="660" width="168" height="168" rx="28" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,379 @@
+//! Fenêtre « Fiche » d'un objet ou d'une flèche, et lignes de fiche
+//! dessinées sous les objets.
+
+use super::*;
+use crate::fiche::{self, CARD_FIELDS, EDGE_FIELDS, Fiche, Field, NODE_FIELDS, Sort};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FicheTarget {
+    Node(Id),
+    Edge(Id),
+}
+
+pub(crate) struct FicheEdit {
+    target: FicheTarget,
+    draft: Fiche,
+    /// Étiquette d'une flèche (son texte habituel).
+    label: String,
+    focus: bool,
+}
+
+const WARN: Color32 = Color32::from_rgb(176, 96, 0);
+const FIELD_W: f32 = 290.0;
+
+/// Une ligne de la grille : libellé, saisie, case « sur le schéma », et
+/// l'erreur dessous. Renvoie la réponse de la saisie.
+#[allow(clippy::too_many_arguments)]
+fn field_row(
+    ui: &mut egui::Ui,
+    d: &Field,
+    champs: &mut BTreeMap<String, String>,
+    afficher: &mut BTreeSet<String>,
+    hint: &str,
+    err: Option<&str>,
+    check: bool,
+) -> egui::Response {
+    ui.label(d.label);
+    let mut v = champs.get(d.key).cloned().unwrap_or_default();
+    let r = if d.sort == Sort::Notes {
+        ui.add_sized([FIELD_W, 48.0], TextEdit::multiline(&mut v).hint_text(hint))
+    } else {
+        ui.add_sized([FIELD_W, 22.0], TextEdit::singleline(&mut v).hint_text(hint))
+    };
+    if r.changed() {
+        // On garde la saisie telle quelle (espaces compris) pendant la frappe.
+        if v.is_empty() {
+            champs.remove(d.key);
+        } else {
+            champs.insert(d.key.to_string(), v);
+        }
+    }
+    if !check {
+        ui.label("");
+    } else if d.sort == Sort::Count {
+        // Connecteurs et nombre de câbles : toujours dessinés.
+        ui.add_enabled(false, egui::Checkbox::new(&mut true, "")).on_disabled_hover_text("Toujours dessiné sur le schéma");
+    } else {
+        let mut shown = afficher.contains(d.key);
+        if ui.checkbox(&mut shown, "").on_hover_text("Afficher ce champ sur le schéma et dans le PDF").changed() {
+            if shown {
+                afficher.insert(d.key.to_string());
+            } else {
+                afficher.remove(d.key);
+            }
+        }
+    }
+    ui.end_row();
+    if let Some(err) = err {
+        ui.label("");
+        ui.label(egui::RichText::new(err).small().color(text::ERROR_RED));
+        ui.end_row();
+    }
+    r
+}
+
+impl SkemzApp {
+    pub(super) fn open_fiche(&mut self, target: FicheTarget) {
+        self.stop_editing();
+        let (draft, label) = match target {
+            FicheTarget::Node(id) => {
+                let Some(n) = self.board.node(id) else { return };
+                self.selection = vec![id];
+                self.selected_edge = None;
+                (n.fiche.clone().unwrap_or_default(), String::new())
+            }
+            FicheTarget::Edge(id) => {
+                let Some(e) = self.board.edge(id) else { return };
+                self.selection.clear();
+                self.selected_edge = Some(id);
+                (e.fiche.clone().unwrap_or_default(), e.label.clone())
+            }
+        };
+        self.fiche_edit = Some(FicheEdit { target, draft, label, focus: true });
+    }
+
+    /// Bloc qui peut avoir une fiche (pas les textes ni les tableaux).
+    pub(super) fn fiche_capable(&self, id: Id) -> bool {
+        self.board.node(id).is_some_and(|n| matches!(n.kind, Kind::Image | Kind::Rect | Kind::Ellipse | Kind::Sticky))
+    }
+
+    /// Nom proposé quand le champ Nom est vide (numéro compris).
+    fn default_name(&self, id: Id, f: &Fiche, original: Option<&Fiche>) -> String {
+        let mut g = f.clone();
+        g.set("nom", "");
+        let same_base = original.is_some_and(|o| o.numero > 0 && o.base().to_lowercase() == g.base().to_lowercase());
+        g.numero = if same_base { original.map_or(0, |o| o.numero) } else { fiche::next_number(&self.board, &g.base(), Some(id)) };
+        g.name()
+    }
+
+    pub(super) fn fiche_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut ed) = self.fiche_edit.take() else { return };
+        // Objet disparu (annulation, rechargement) : on ferme.
+        let exists = match ed.target {
+            FicheTarget::Node(id) => self.board.node(id).is_some(),
+            FicheTarget::Edge(id) => self.board.edge(id).is_some(),
+        };
+        if !exists {
+            return;
+        }
+        let (title, defs, original) = match ed.target {
+            FicheTarget::Node(id) => {
+                let n = self.board.node(id).expect("vérifié");
+                (String::new(), NODE_FIELDS, n.fiche.clone())
+            }
+            FicheTarget::Edge(id) => {
+                let e = self.board.edge(id).expect("vérifié");
+                let end = |end: &board::End| end.node_id().and_then(|i| self.board.node(i)).map(fiche::node_name).unwrap_or_else(|| "—".into());
+                (format!("Flèche — {} → {}", end(&e.from), end(&e.to)), EDGE_FIELDS, e.fiche.clone())
+            }
+        };
+        let default_name = match ed.target {
+            FicheTarget::Node(id) => self.default_name(id, &ed.draft, original.as_ref()),
+            FicheTarget::Edge(_) => String::new(),
+        };
+        let title = match ed.target {
+            FicheTarget::Node(_) => {
+                let n = ed.draft.get("nom");
+                format!("Fiche — {}", if n.is_empty() { default_name.as_str() } else { n })
+            }
+            FicheTarget::Edge(_) => title,
+        };
+        let errors: Vec<Option<&'static str>> = defs.iter().map(|d| fiche::check(d.sort, ed.draft.get(d.key))).collect();
+        let card_errors: Vec<Vec<Option<&'static str>>> =
+            ed.draft.cartes.iter().map(|c| CARD_FIELDS.iter().map(|d| fiche::check(d.sort, c.get(d.key))).collect()).collect();
+        let has_errors = errors.iter().chain(card_errors.iter().flatten()).any(Option::is_some);
+        let card_remarks = match ed.target {
+            FicheTarget::Node(id) => fiche::card_remarks(&self.board, id, &ed.draft),
+            FicheTarget::Edge(_) => Vec::new(),
+        };
+        let is_node = matches!(ed.target, FicheTarget::Node(_));
+        // Les cartes réseau s'insèrent après les connecteurs.
+        let split = if is_node { defs.iter().position(|d| d.key == "ports_reseau").map_or(defs.len(), |i| i + 1) } else { defs.len() };
+        let net_ports_auto = ed.draft.cartes.len();
+
+        let mut save = false;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::unique("fiche")).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.heading(title);
+            ui.add_space(6.0);
+            let max_h = (ctx.content_rect().height() - 180.0).max(240.0);
+            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+            let mut first = true;
+            let mut grid = |ui: &mut egui::Ui, name: &str, range: std::ops::Range<usize>, ed: &mut FicheEdit, header: bool| {
+                egui::Grid::new(name).num_columns(3).min_col_width(90.0).spacing([10.0, 5.0]).show(ui, |ui| {
+                    if header {
+                        ui.label("");
+                        ui.label("");
+                        ui.label(egui::RichText::new("Sur le schéma").small().weak());
+                        ui.end_row();
+                        if matches!(ed.target, FicheTarget::Edge(_)) {
+                            ui.label("Étiquette");
+                            let r = ui.add_sized([FIELD_W, 22.0], TextEdit::singleline(&mut ed.label).hint_text("ex. SDI, HDMI, Dante"));
+                            if ed.focus {
+                                r.request_focus();
+                                ed.focus = false;
+                            }
+                            ui.add_enabled(false, egui::Checkbox::new(&mut true, "")).on_disabled_hover_text("L'étiquette est toujours affichée sur la flèche");
+                            ui.end_row();
+                        }
+                    }
+                    for i in range {
+                        let d = &defs[i];
+                        let auto = match (ed.target, d.key) {
+                            (FicheTarget::Edge(id), "port_depart") => self.board.edge(id).and_then(|e| e.from.port_label()),
+                            (FicheTarget::Edge(id), "port_arrivee") => self.board.edge(id).and_then(|e| e.to.port_label()),
+                            (FicheTarget::Node(_), "ports_reseau") if net_ports_auto > 0 => Some(format!("{net_ports_auto} (un par carte réseau)")),
+                            _ => None,
+                        };
+                        let hint = if d.key == "nom" { default_name.as_str() } else { auto.as_deref().unwrap_or(d.hint) };
+                        let r = field_row(ui, d, &mut ed.draft.champs, &mut ed.draft.afficher, hint, errors[i], true);
+                        if ed.focus && first {
+                            r.request_focus();
+                            ed.focus = false;
+                        }
+                        first = false;
+                    }
+                });
+            };
+            grid(ui, "fiche-champs", 0..split, &mut ed, true);
+            if is_node {
+                // Cartes réseau : chacune son IP, son masque, son VLAN…
+                ui.add_space(8.0);
+                let mut remove = None;
+                for (k, errs) in card_errors.iter().enumerate() {
+                    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(format!("Carte réseau {}", k + 1)).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Retirer").on_hover_text("Retirer cette carte réseau").clicked() {
+                                    remove = Some(k);
+                                }
+                            });
+                        });
+                        egui::Grid::new(("fiche-carte", k)).num_columns(3).min_col_width(80.0).spacing([10.0, 5.0]).show(ui, |ui| {
+                            let c = &mut ed.draft.cartes[k];
+                            // Le nom de la carte n'a pas sa case : il préfixe la ligne affichée.
+                            for (j, d) in CARD_FIELDS.iter().enumerate() {
+                                field_row(ui, d, &mut c.champs, &mut c.afficher, d.hint, errs[j], d.key != "nom");
+                            }
+                        });
+                        for (_, r) in card_remarks.iter().filter(|(i, _)| *i == k) {
+                            ui.label(egui::RichText::new(format!("⚠ {r}")).color(WARN));
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
+                if let Some(k) = remove {
+                    ed.draft.cartes.remove(k);
+                }
+                let label = if ed.draft.cartes.is_empty() { "+ Ajouter une carte réseau (IP)" } else { "+ Ajouter une carte réseau" };
+                if ui.button(label).on_hover_text("Une carte par réseau : Dante primaire, secondaire, contrôle…").clicked() {
+                    let mut c = fiche::Carte::default();
+                    // Par défaut, on affiche l'IP comme la carte d'avant.
+                    if ed.draft.cartes.last().is_none_or(|p| p.shows("ip")) {
+                        c.show("ip", true);
+                    }
+                    ed.draft.cartes.push(c);
+                }
+                ui.add_space(8.0);
+            }
+            grid(ui, "fiche-champs-fin", split..defs.len(), &mut ed, false);
+            });
+            if matches!(ed.target, FicheTarget::Node(_)) {
+                ui.add_space(4.0);
+                let mut counted = !ed.draft.hors_liste;
+                ui.checkbox(&mut counted, "Compter dans la liste du matériel")
+                    .on_hover_text("Décocher pour un instrument de musicien, un accessoire prêté…");
+                ed.draft.hors_liste = !counted;
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let ok = ui.add_enabled(!has_errors, egui::Button::new("Enregistrer")).on_hover_text(format!("{CMD}+Entrée"));
+                if ok.clicked() {
+                    save = true;
+                }
+                if ui.button("Annuler").clicked() {
+                    cancel = true;
+                }
+                if has_errors {
+                    ui.label(egui::RichText::new("Corriger les champs en rouge").small().color(text::ERROR_RED));
+                }
+            });
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                cancel = true;
+            }
+            if !has_errors && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)) {
+                save = true;
+            }
+        });
+        if save {
+            self.apply_fiche(ed);
+        } else if !cancel {
+            self.fiche_edit = Some(ed);
+        }
+    }
+
+    fn apply_fiche(&mut self, ed: FicheEdit) {
+        let mut f = ed.draft;
+        // Espaces autour des valeurs retirés à l'enregistrement.
+        let champs: Vec<(String, String)> = f.champs.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for (k, v) in champs {
+            f.set(&k, &v);
+        }
+        for c in &mut f.cartes {
+            let champs: Vec<(String, String)> = c.champs.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            for (k, v) in champs {
+                c.set(&k, &v);
+            }
+        }
+        f.drop_empty_cards();
+        let before = self.board.clone();
+        match ed.target {
+            FicheTarget::Node(id) => {
+                let original = self.board.node(id).and_then(|n| n.fiche.clone());
+                let same_base = original.as_ref().is_some_and(|o| o.numero > 0 && o.base().to_lowercase() == f.base().to_lowercase());
+                f.numero = if same_base { original.map_or(0, |o| o.numero) } else { fiche::next_number(&self.board, &f.base(), Some(id)) };
+                let empty = f.champs.is_empty() && f.afficher.is_empty() && f.cartes.is_empty();
+                let keep = !empty || self.board.node(id).is_some_and(|n| n.kind == Kind::Image);
+                if let Some(n) = self.board.node_mut(id) {
+                    n.fiche = keep.then_some(f);
+                    n.fit_ports();
+                }
+                // Moins de connecteurs qu'avant : les liens accrochés suivent.
+                let attached: Vec<Id> = self.board.edges.iter().filter(|e| e.from.node_id() == Some(id) || e.to.node_id() == Some(id)).map(|e| e.id).collect();
+                for e in attached {
+                    self.board.sync_bus(e);
+                    self.board.auto_ports(e);
+                }
+            }
+            FicheTarget::Edge(id) => {
+                if let Some(e) = self.board.edge_mut(id) {
+                    e.label = ed.label.trim().to_string();
+                    e.fiche = (f != Fiche::default()).then_some(f);
+                }
+                self.board.sync_bus(id);
+            }
+        }
+        if !before.same_content(&self.board) {
+            self.history.push(before);
+            self.changed();
+            self.status = "Fiche enregistrée".into();
+        }
+    }
+
+    /// Lignes de fiche sous un objet (nom, IP…), à l'écran.
+    pub(super) fn draw_fiche_lines(&self, painter: &egui::Painter, origin: Pos2, n: &board::Node) {
+        if n.fiche.is_none() {
+            return;
+        }
+        let z = self.cam.zoom;
+        let measure = |line: &str, size: f32, bold: bool| {
+            let g = painter.layout_job(text::fiche_job(line, bold, size, Color32::BLACK));
+            (g.size(), text::baseline(&g))
+        };
+        let color = text::fade(text::FICHE_COLOR, if n.parts().contains(&board::Part::Text) { n.opacity.text } else { 1.0 });
+        let cx = self.cam.to_screen(origin, n.rect.center()).x;
+        for line in text::fiche_placed(n, &self.board.reglages, &measure) {
+            let Some(first) = line.first() else { continue };
+            // Remis en page à la taille de l'écran : centré et aligné sur la
+            // ligne de base à toutes les échelles.
+            let top = self.cam.to_screen(origin, first.rect.min).y.min(line.iter().map(|p| self.cam.to_screen(origin, p.rect.min).y).fold(f32::MAX, f32::min));
+            let parts: Vec<(String, f32, bool)> = line.iter().map(|p| (p.text.clone(), p.size * z, p.bold)).collect();
+            let (placed, _) = text::place_line(&parts, cx, top, &measure);
+            for p in placed {
+                let g = painter.layout_job(text::fiche_job(&p.text, p.bold, p.size, color));
+                painter.galley(p.rect.min, g, color);
+            }
+        }
+    }
+
+    /// Connecteurs numérotés d'un objet (entrées à gauche, sorties à droite).
+    pub(super) fn draw_pins(&self, painter: &egui::Painter, origin: Pos2, n: &board::Node, used: &board::UsedPorts) {
+        if n.port_counts().total() == 0 {
+            return;
+        }
+        let z = self.cam.zoom;
+        for p in crate::ports::pins(n, used) {
+            let at = self.cam.to_screen(origin, p.at);
+            let (fill, ring) = match p.state {
+                crate::ports::State::Free => (Color32::WHITE, Color32::from_rgb(124, 130, 144)),
+                crate::ports::State::Used => (Color32::from_rgb(43, 46, 54), Color32::from_rgb(43, 46, 54)),
+                crate::ports::State::Clash => (text::ERROR_RED, text::ERROR_RED),
+            };
+            let r = (crate::ports::PIN_R * z).max(2.0);
+            painter.circle(at, r, fill, Stroke::new((1.2 * z).clamp(0.8, 2.0), ring));
+            let size = p.label_size * z;
+            if size >= 7.0 {
+                let col = if p.state == crate::ports::State::Clash { text::ERROR_RED } else { Color32::from_rgb(43, 46, 54) };
+                let g = painter.layout_no_wrap(p.number.to_string(), FontId::proportional(size), col);
+                let c = self.cam.to_screen(origin, p.label_at);
+                let x = c.x - g.size().x * p.label_anchor();
+                let r = Rect::from_min_size(pos2(x, c.y - g.size().y / 2.0), g.size()).expand2(vec2(2.0, 0.0));
+                painter.rect_filled(r, CornerRadius::same(3), Color32::from_white_alpha(215));
+                painter.galley(pos2(x, c.y - g.size().y / 2.0), g, col);
+            }
+        }
+    }
+}

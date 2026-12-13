@@ -1,0 +1,81 @@
+SKEMZ pour Linux
+================
+
+SKEMZ dessine des schémas techniques (flux de signal, câblage, régie).
+Tout reste sur votre machine : pas de compte, pas de cloud, aucune connexion réseau.
+PC 64 bits (x86_64). Fonctionne sur Ubuntu 20.04+, Debian 10+, Fedora 29+,
+Linux Mint 20+, RHEL/Rocky 8+ et équivalents, sous X11 comme sous Wayland.
+Pas pour les PC ARM (Raspberry Pi, certains portables Snapdragon).
+
+
+LANCER (un seul fichier, sans installation ni droits administrateur)
+-------------------------------------------------------------------
+1. Ranger SKEMZ-…-x86_64.AppImage où vous voulez (par exemple ~/Applications).
+2. Le rendre exécutable, une seule fois :
+     clic droit > Propriétés > Permissions > « Autoriser l'exécution »
+   ou dans un terminal : chmod +x SKEMZ-*.AppImage
+3. Double-cliquer dessus.
+
+Pour l'avoir dans le menu des applications : l'outil « Gear Lever » (Flathub) ou
+« AppImageLauncher » le fait d'un clic. Sinon, le lancer depuis son dossier suffit.
+
+Si rien ne se passe et que le terminal parle de FUSE : installer fuse3
+(Ubuntu/Debian : sudo apt install fuse3 ; Fedora : sudo dnf install fuse3), ou
+lancer une fois :  ./SKEMZ-*.AppImage --appimage-extract-and-run
+
+
+BOÎTES DE DIALOGUE OUVRIR / ENREGISTRER
+---------------------------------------
+Elles passent par le bureau (GNOME, KDE, XFCE…). Sur un bureau minimal, si
+« Ouvrir » ne fait rien, SKEMZ affiche un message en bas de la fenêtre : installer
+alors zenity (Ubuntu/Debian : sudo apt install zenity ; Fedora : sudo dnf install zenity).
+
+
+UTILISATION
+-----------
+Survoler un bloc fait apparaître des « + » pour créer le bloc suivant relié par une
+flèche. Double-clic pour écrire. Ctrl+E pour exporter en PDF.
+Les raccourcis notés « Cmd » dans la documentation Mac sont ici « Ctrl ».
+Pour créer un embranchement, utiliser l'outil Flèche en partant d'une flèche
+existante (Alt+glisser est souvent réservé au déplacement des fenêtres sous Linux).
+Les schémas s'enregistrent en fichiers .board, à partager tels quels.
+Bibliothèque (Ctrl+L) : symboles prêts à glisser sur le schéma. Pour partager les
+mêmes objets avec l'équipe : Options > Changer d'emplacement, puis choisir un
+dossier commun (disque réseau, dossier synchronisé).
+Tableau (touche G) : double-clic dans une case pour écrire, Tab pour avancer.
+Des cases copiées dans Excel se collent avec Ctrl+V. Calculs : =SOMME(B2:B8), =B2*C2…
+Opacité et ordre des calques : menus « Opacité » et « Ordre » au-dessus de la sélection.
+Connecteurs : dans la fiche d'un objet, Entrées / Sorties = nombre de
+connecteurs numérotés ; on y lâche les liens. Fiche d'un lien : Nombre de
+câbles (ex. 10) = un seul trait pour 10 câbles. Bouton Fond sur un
+rectangle : zone de fond où l'on ne peut pas accrocher de lien.
+Liens : sélectionner un lien pour choisir → (sens du signal), ↔ (deux sens)
+ou — (sans sens, ex. réseau), et le pointillé (sans fil).
+Fiche : double-clic sur un symbole (ou sur une flèche) pour noter nom, modèle,
+prix… Les champs cochés s'affichent sur le schéma.
+Réseau : « + Ajouter une carte réseau » dans la fiche, une carte par réseau
+(Dante primaire, secondaire, contrôle…) avec son IP, masque, DNS, VLAN, MAC.
+Donner un nom au réseau : une IP n'est en double que dans un même réseau.
+Chaque carte = un port réseau en haut de l'objet (NET 1, NET 2…) ; champ
+« Prises réseau » pour en mettre plus (24 sur un switch).
+Une carte peut aussi noter ses ports TCP/UDP (OSC 53000/udp, web 80/tcp…).
+Réglages (bouton à côté de Fichier) : épaisseur des liens (6 crans), taille
+des étiquettes, taille et gras de chaque champ affiché sous les objets.
+Enregistrés dans le schéma. Un lien peut avoir sa propre épaisseur (barre
+du lien, bouton Épaisseur).
+À l'export PDF (Ctrl+E), cases à cocher pour ajouter la liste du matériel, le
+tableau des connexions et le plan d'adressage IP (aussi en CSV pour Excel).
+Le plan d'adressage révèle le réseau : ne l'envoyer qu'aux bonnes personnes.
+
+
+AGENTS (CLAUDE DESKTOP), FACULTATIF
+-----------------------------------
+SKEMZ peut être piloté par un agent IA qui dessine un schéma à partir d'une
+demande en langage courant. Désactivé tant que vous ne l'ajoutez pas.
+Attention : ce que l'agent lit part chez le fournisseur de son modèle,
+fiches comprises (adresses IP, MAC, numéros de série).
+Dans Claude Desktop : Paramètres > Développeur > Modifier la configuration,
+puis dans claude_desktop_config.json, à l'intérieur de "mcpServers" :
+  "skemz": { "command": "/chemin/vers/SKEMZ.AppImage", "args": ["mcp", "/home/vous/Documents"] }
+et relancer Claude Desktop. Le dossier après "mcp" est le seul où l'agent
+peut lire et écrire.
