@@ -4,6 +4,10 @@ Schémas techniques (flux de signal, câblage, régie) sur un tableau blanc loca
 
 SKEMZ s'appelait « Tableau » jusqu'à la version 0.5.
 
+## ▶ **Regarder le tutoriel vidéo**
+
+[![Tutoriel SKEMZ](https://img.youtube.com/vi/60K2Z1Hc68U/hqdefault.jpg)](https://www.youtube.com/watch?v=60K2Z1Hc68U)
+
 ## Installer sur macOS
 
 1. Installer les outils de compilation d'Apple (une seule fois) :
