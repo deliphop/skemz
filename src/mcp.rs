@@ -250,16 +250,19 @@ fn tools() -> Value {
         {
             "name": "modifier",
             "title": "Modifier un bloc ou une flèche",
-"description": "Change le texte, la couleur, la position, la taille, l'opacité (0 à 100), l'ordre des calques ou fond (zone de fond : pas de lien accroché, les liens la traversent) d'un bloc ; pour un lien : etiquette, pointes, pointilles, epaisseur, inverser (échange départ et arrivée), port_depart / port_arrivee (n° du connecteur de sortie / d'entrée, à partir de 1).",
+"description": "Change le texte, la couleur, la position, la taille, l'opacité (0 à 100), l'ordre des calques ou fond (zone de fond : pas de lien accroché, les liens la traversent) d'un bloc ; remplacer_par = nom d'un objet de la bibliothèque (ou « rectangle ») : change l'apparence de l'objet en gardant ses liens, sa fiche et ses connecteurs ; pour un lien : etiquette, pointes, pointilles, epaisseur, inverser (échange départ et arrivée), port_depart / port_arrivee (n° du connecteur de sortie / d'entrée, à partir de 1), numeroter (lien de plusieurs câbles : numéro de chaque fil aux deux bouts, en peigne), position_etiquette (0 = au départ, 1 = à l'arrivée, 0.5 = au milieu).",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "id": id,
                 "texte": {"type": "string"},
+                "remplacer_par": {"type": "string", "description": "objet de la bibliothèque, ou « rectangle »"},
                 "etiquette": {"type": "string"},
                 "pointes": pointes,
                 "pointilles": {"type": "boolean"},
                 "epaisseur": epaisseur,
                 "inverser": {"type": "boolean"},
+                "numeroter": {"type": "boolean"},
+                "position_etiquette": {"type": "number", "minimum": 0, "maximum": 1},
                 "fond": {"type": "boolean"},
                 "port_depart": port,
                 "port_arrivee": port,
@@ -275,7 +278,7 @@ fn tools() -> Value {
         {
             "name": "fiche_modifier",
             "title": "Remplir la fiche d'un objet ou d'une flèche",
-            "description": "Fiche d'un objet : nom, fabricant, modele, emplacement, entrees / sorties (nombre de connecteurs numérotés, dessinés à gauche / à droite ; l'objet s'agrandit s'il le faut), ports_reseau (prises réseau dessinées en haut ; vide = une par carte réseau), serie, prix (CHF HT), notes. Réseau : un appareil a une ou plusieurs cartes réseau (Dante primaire et secondaire, contrôle…). cartes = liste qui REMPLACE toutes les cartes, chacune {nom, reseau (nom du réseau : une IP n'est en double qu'à l'intérieur d'un même réseau), ip, masque (255.255.255.0 ou /24), passerelle, dns (adresses séparées par des virgules), vlan, mac, ports (n° TCP/UDP : « 53000/udp, 80/tcp »), afficher: [clés montrées sur le schéma]} ; cartes = [] retire toutes les cartes. Raccourci pour une seule carte : ip, masque, passerelle, dns, vlan, mac dans champs / afficher / masquer s'appliquent à la carte 1. Fiche d'une flèche : quantite (nombre de câbles), port_depart, port_arrivee (texte libre, sinon le connecteur où le lien est accroché), cable, longueur, repere, notes. champs = {cle: valeur} (valeur vide = effacer). afficher / masquer = clés à montrer ou non sur le schéma. Les valeurs mal formées (IP, masque, MAC, prix) sont refusées. Renvoie la fiche et les alertes réseau (IP en double, passerelle hors réseau).",
+            "description": "Fiche d'un objet : nom, fabricant, modele, emplacement, entrees / sorties (nombre de connecteurs numérotés, dessinés à gauche / à droite ; l'objet s'agrandit s'il le faut), ports_reseau (prises réseau dessinées en haut ; vide = une par carte réseau), serie, prix (CHF HT), notes. Réseau : un appareil a une ou plusieurs cartes réseau (Dante primaire et secondaire, contrôle…). cartes = liste qui REMPLACE toutes les cartes, chacune {nom, reseau (nom du réseau : une IP n'est en double qu'à l'intérieur d'un même réseau), ip, masque (255.255.255.0 ou /24), passerelle, dns (adresses séparées par des virgules), vlan, mac, ports (n° TCP/UDP : « 53000/udp, 80/tcp »), afficher: [clés montrées sur le schéma]} ; cartes = [] retire toutes les cartes. Raccourci pour une seule carte : ip, masque, passerelle, dns, vlan, mac dans champs / afficher / masquer s'appliquent à la carte 1. Fiche d'une flèche : famille (une des familles de câbles du schéma, voir reglages_schema : Vidéo, Son primaire, Son secondaire, Réseau, DMX, Alimentation… ; donne la couleur du lien), quantite (nombre de câbles), port_depart, port_arrivee (texte libre, sinon le connecteur où le lien est accroché ; sur un objet à connecteurs, une liste de numéros « 1-4, 7, 9-13 » branche les câbles sur ces connecteurs-là, autant que de câbles, dessinés en éventail), cable, longueur, repere, notes. champs = {cle: valeur} (valeur vide = effacer). afficher / masquer = clés à montrer ou non sur le schéma. Les valeurs mal formées (IP, masque, MAC, prix) sont refusées. Renvoie la fiche et les alertes réseau (IP en double, passerelle hors réseau).",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "id": id,
@@ -294,7 +297,7 @@ fn tools() -> Value {
         {
             "name": "reglages_schema",
             "title": "Régler l'épaisseur des liens et la taille du texte",
-            "description": "Réglages du schéma, enregistrés dans le fichier (il s'affiche et s'imprime pareil chez tout le monde). epaisseur = cran 1 (le plus fin, défaut) à 6 des liens qui n'ont pas le leur ; etiquettes = taille des étiquettes de lien ; champs = taille et gras de chaque champ affiché sous les objets : clés de la fiche (nom, fabricant, modele, emplacement, serie, prix, notes) ou carte.<clé> pour les cartes réseau (carte.nom, carte.reseau, carte.ip, carte.masque, carte.passerelle, carte.dns, carte.vlan, carte.mac, carte.ports). Tailles : petit, normal, grand, tres_grand. Sans argument : renvoie les réglages actuels.",
+            "description": "Réglages du schéma, enregistrés dans le fichier (il s'affiche et s'imprime pareil chez tout le monde). epaisseur = cran 1 (le plus fin, défaut) à 6 des liens qui n'ont pas le leur ; etiquettes = taille des étiquettes de lien ; champs = taille et gras de chaque champ affiché sous les objets : clés de la fiche (nom, fabricant, modele, emplacement, serie, prix, notes) ou carte.<clé> pour les cartes réseau (carte.nom, carte.reseau, carte.ip, carte.masque, carte.passerelle, carte.dns, carte.vlan, carte.mac, carte.ports). Tailles : petit, normal, grand, tres_grand. familles = liste qui REMPLACE les familles de câbles, chacune {nom, couleur (#rrvvbb), cables (câbles proposés)}. Sans argument : renvoie les réglages actuels.",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "epaisseur": {"type": "integer", "minimum": 1, "maximum": 6},
@@ -303,6 +306,9 @@ fn tools() -> Value {
                     "taille": {"type": "string", "enum": ["petit", "normal", "grand", "tres_grand"]},
                     "gras": {"type": "boolean"}
                 }}},
+                "familles": {"type": "array", "items": {"type": "object", "properties": {
+                    "nom": {"type": "string"}, "couleur": {"type": "string"}, "cables": {"type": "array", "items": {"type": "string"}}
+                }, "required": ["nom"]}},
                 "usine": {"type": "boolean", "description": "true : revenir aux réglages d'usine avant d'appliquer le reste"}
             }, "required": ["fichier"]}
         },
@@ -498,6 +504,12 @@ fn schema_lire(a: &Value) -> Result<String, String> {
             if e.dashed {
                 v["pointilles"] = json!(true);
             }
+            if e.numeroter {
+                v["numeroter"] = json!(true);
+            }
+            if let Some(t) = e.label_t {
+                v["position_etiquette"] = json!((t * 100.0).round() / 100.0);
+            }
             if let Some(w) = e.epaisseur {
                 v["epaisseur"] = json!(w + 1);
             }
@@ -569,8 +581,9 @@ fn place(b: &Board, a: &Value, size: Vec2) -> Result<Rect, String> {
     Ok(if bbox.is_finite() { Rect::from_min_size(pos2(bbox.max.x + GAP, bbox.min.y), size) } else { Rect::from_min_size(Pos2::ZERO, size) })
 }
 
-fn objet_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
-    let want = s(a, "objet").ok_or("« objet » manquant")?.trim().to_lowercase();
+/// Objet de la bibliothèque désigné par son nom (exact, sinon partiel unique).
+fn library_item(want: &str) -> Result<library::Item, String> {
+    let want = want.trim().to_lowercase();
     let (_, items) = library_items();
     let exact: Vec<&library::Item> = items.iter().filter(|i| i.name.to_lowercase() == want).collect();
     let partial: Vec<&library::Item> = items.iter().filter(|i| i.name.to_lowercase().contains(&want)).collect();
@@ -582,6 +595,11 @@ fn objet_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
             return Err(format!("Plusieurs objets correspondent à « {want} » : {}", many.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")));
         }
     };
+    Ok(item.clone())
+}
+
+fn objet_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
+    let item = library_item(s(a, "objet").ok_or("« objet » manquant")?)?;
     let im = images::import_file(&item.path)?;
     let size = images::initial_size(im.size, LIB_MAX);
     let rect = place(b, a, size)?;
@@ -669,7 +687,12 @@ fn taille_arg(v: &Value, what: &str) -> Result<u8, String> {
 fn reglages_json(r: &crate::reglages::Reglages) -> Value {
     let champs: serde_json::Map<String, Value> =
         r.champs.iter().map(|(k, s)| (k.clone(), json!({"taille": TAILLES[(s.taille as usize).min(3)], "gras": s.gras}))).collect();
-    json!({"epaisseur": r.epaisseur + 1, "etiquettes": TAILLES[(r.etiquettes as usize).min(3)], "champs": champs})
+    let familles: Vec<Value> = r
+        .familles
+        .iter()
+        .map(|f| json!({"nom": f.nom, "couleur": format!("#{:02x}{:02x}{:02x}", f.couleur[0], f.couleur[1], f.couleur[2]), "cables": f.cables}))
+        .collect();
+    json!({"epaisseur": r.epaisseur + 1, "etiquettes": TAILLES[(r.etiquettes as usize).min(3)], "champs": champs, "familles": familles})
 }
 
 fn reglages_schema(b: &mut Board, a: &Value) -> Result<String, String> {
@@ -701,6 +724,22 @@ fn reglages_schema(b: &mut Board, a: &Value) -> Result<String, String> {
             }
             r.set_style(k, st);
         }
+    }
+    if let Some(list) = a.get("familles") {
+        let list = list.as_array().ok_or("familles : liste attendue")?;
+        let mut fams = Vec::new();
+        for (i, item) in list.iter().enumerate() {
+            let nom = item.get("nom").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| format!("famille {} : nom manquant", i + 1))?;
+            let hexa = item.get("couleur").and_then(Value::as_str).unwrap_or("#6e737d").trim().trim_start_matches('#');
+            let px = |k: usize| hexa.get(k..k + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
+            let couleur = match (hexa.len(), px(0), px(2), px(4)) {
+                (6, Some(r), Some(g), Some(bl)) => [r, g, bl, 255],
+                _ => return Err(format!("famille « {nom} » : couleur attendue au format #rrvvbb")),
+            };
+            let cables = item.get("cables").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_str).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()).unwrap_or_default();
+            fams.push(crate::reglages::Famille { nom: nom.to_string(), couleur, cables });
+        }
+        r.familles = fams;
     }
     b.reglages = r;
     Ok(format!("Réglages du schéma : {}", reglages_json(&b.reglages)))
@@ -819,6 +858,15 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         if let Some(d) = a.get("pointilles").and_then(Value::as_bool) {
             e.dashed = d;
         }
+        if let Some(d) = a.get("numeroter").and_then(Value::as_bool) {
+            e.numeroter = d;
+        }
+        if let Some(t) = a.get("position_etiquette").and_then(Value::as_f64) {
+            if !(0.0..=1.0).contains(&t) {
+                return Err("position_etiquette va de 0 (départ) à 1 (arrivée)".into());
+            }
+            e.label_t = if (t - 0.5).abs() < 1e-3 { None } else { Some(t as f32) };
+        }
         if let Some(w) = width_arg(a)? {
             e.epaisseur = w;
         }
@@ -829,6 +877,27 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         return Ok(format!("Lien {id} modifié"));
     }
     let color = color_arg(a)?;
+    if let Some(what) = s(a, "remplacer_par") {
+        let n = b.node(id).expect("vérifié");
+        if n.fond || !matches!(n.kind, Kind::Image | Kind::Rect | Kind::Ellipse | Kind::Sticky) {
+            return Err("Seuls un objet ou une forme (pas une zone de fond, un texte ou un tableau) peuvent être remplacés".into());
+        }
+        if what.trim().eq_ignore_ascii_case("rectangle") {
+            if n.kind == Kind::Image {
+                b.replace_with_shape(id, crate::app::PALETTE[0].1);
+            }
+        } else {
+            let item = library_item(what)?;
+            let im = images::import_file(&item.path)?;
+            let key = b.add_asset(&im.bytes, im.mime);
+            b.replace_with_image(id, key, im.size);
+            let empty = b.node(id).and_then(|n| n.fiche.as_ref()).is_none_or(|f| f.get("modele").is_empty() && f.get("nom").is_empty());
+            if empty {
+                let fi = fiche::for_library_object(b, &item.name, &item.category);
+                b.node_mut(id).expect("vérifié").fiche = Some(fi);
+            }
+        }
+    }
     let n = b.node_mut(id).expect("vérifié");
     if let Some(t) = s(a, "texte") {
         if n.kind.has_text() {
@@ -981,12 +1050,31 @@ fn fiche_modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         let attached: Vec<Id> = b.edges.iter().filter(|e| e.from.node_id() == Some(id) || e.to.node_id() == Some(id)).map(|e| e.id).collect();
         for e in attached {
             b.sync_bus(e);
-            b.auto_ports(e);
+            b.reseat_ports(e);
         }
     } else {
+        // Famille de câbles : une de celles du schéma ; elle donne sa couleur.
+        let fam = f.get("famille").to_string();
+        let color = if fam.is_empty() {
+            None
+        } else {
+            let known = b.reglages.famille(&fam).ok_or_else(|| {
+                format!("Famille inconnue : {fam} (familles du schéma : {})", b.reglages.familles.iter().map(|f| f.nom.as_str()).collect::<Vec<_>>().join(", "))
+            })?;
+            f.set("famille", &known.nom.clone());
+            Some(known.couleur)
+        };
+        let changed = b.edge(id).and_then(|e| e.fiche.as_ref()).map(|o| o.get("famille").to_string()).unwrap_or_default() != f.get("famille");
         if let Some(e) = b.edge_mut(id) {
             e.fiche = (f != Fiche::default()).then_some(f);
+            if changed && let Some(c) = color {
+                e.color = c;
+            }
         }
+        b.sync_bus(id);
+        // « 1-4, 7, 9-13 » dans port_depart / port_arrivee : connecteurs
+        // choisis un par un (multipaire en éventail).
+        b.apply_port_lists(id)?;
         b.sync_bus(id);
     }
     Ok(msg)
@@ -1309,6 +1397,39 @@ mod tests {
     }
 
     #[test]
+    fn cable_families() {
+        let d = tmp("familles");
+        let f = d.join("f.board");
+        let fs = f.to_str().unwrap();
+        tool("schema_creer", json!({"fichier": fs}));
+        let a = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "rectangle", "texte": "Cam"})).1);
+        let m = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "rectangle", "texte": "Mélangeur", "x": 500})).1);
+        let e = id_in(&tool("relier", json!({"fichier": fs, "de": a, "vers": m, "etiquette": "SDI"})).1);
+        let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": e, "champs": {"famille": "Pyro"}}));
+        assert!(err && t.contains("Son primaire"), "{t}");
+        let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": e, "champs": {"famille": "vidéo", "cable": "SDI 12G"}}));
+        assert!(!err, "{t}");
+        let board: Board = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        let edge = board.edge(e).unwrap();
+        assert_eq!(edge.color, [34, 150, 70, 255], "la famille donne sa couleur");
+        assert_eq!(edge.fiche.as_ref().unwrap().get("famille"), "Vidéo", "nom écrit comme dans les réglages");
+        // Familles maison.
+        let (err, t) = tool("reglages_schema", json!({"fichier": fs, "familles": [{"nom": "Intercom", "couleur": "#aa00aa", "cables": ["XLR 4"]}]}));
+        assert!(!err && t.contains("Intercom") && !t.contains("DMX"), "{t}");
+        assert!(tool("reglages_schema", json!({"fichier": fs, "familles": [{"nom": "X", "couleur": "rouge"}]})).0);
+        tool("reglages_schema", json!({"fichier": fs, "usine": true}));
+        // Légende et colonne Famille à l'export.
+        let out = d.join("f.pdf");
+        let (err, t) = tool("exporter_pdf", json!({"fichier": fs, "sortie": out.to_str().unwrap(), "connexions": true, "csv": true}));
+        assert!(!err, "{t}");
+        let csv = std::fs::read_to_string(d.join("f-connexions.csv")).unwrap();
+        assert!(csv.contains("Famille") && csv.contains(";Vidéo;SDI 12G"), "{csv}");
+        let board: Board = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        let svg = crate::export::with_layout(|l| crate::export::to_svg(&board, &[], crate::export::Options::default(), l)).unwrap();
+        assert!(svg.contains("Câbles") && svg.contains(">Vidéo<"), "légende");
+    }
+
+    #[test]
     fn fiches_and_report_pages() {
         let d = tmp("fiches");
         let f = d.join("reseau.board");
@@ -1316,13 +1437,20 @@ mod tests {
         tool("schema_creer", json!({"fichier": fs}));
         let cam = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "rectangle", "texte": "Cam"})).1);
         let sw = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "rectangle", "texte": "Switch"})).1);
-        let e = id_in(&tool("relier", json!({"fichier": fs, "de": cam, "vers": sw, "etiquette": "NDI"})).1);
+        // Relié avant d'avoir une IP : le lien reste où il est (un câble SDI
+        // ne passe pas tout seul sur le réseau)…
+        let sdi = id_in(&tool("relier", json!({"fichier": fs, "de": cam, "vers": sw, "etiquette": "SDI"})).1);
         let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": cam, "champs": {"modele": "AW-UE150", "ip": "10.0.0.300"}}));
         assert!(err && t.contains("IPv4"), "{t}");
         let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": cam, "champs": {"modele": "AW-UE150", "fabricant": "Panasonic", "ip": "10.0.0.5", "masque": "/24", "prix": "8900"}, "afficher": ["nom", "ip"]}));
         assert!(!err && t.contains("AW-UE150 1"), "{t}");
         let (_, t) = tool("fiche_modifier", json!({"fichier": fs, "id": sw, "champs": {"ip": "10.0.0.5"}}));
         assert!(t.contains("IP en double"), "{t}");
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(!t.contains("NET 1"), "le lien SDI n'est pas passé sur le réseau : {t}");
+        tool("supprimer", json!({"fichier": fs, "ids": [sdi]}));
+        // …un lien tiré entre deux appareils en réseau, si.
+        let e = id_in(&tool("relier", json!({"fichier": fs, "de": cam, "vers": sw, "etiquette": "NDI"})).1);
         assert!(tool("fiche_modifier", json!({"fichier": fs, "id": e, "champs": {"ip": "1.1.1.1"}})).0, "pas d'IP sur une flèche");
         let (err, _) = tool("fiche_modifier", json!({"fichier": fs, "id": e, "champs": {"cable": "Cat6A", "longueur": "30 m", "repere": "R-01"}, "afficher": ["cable"]}));
         assert!(!err);

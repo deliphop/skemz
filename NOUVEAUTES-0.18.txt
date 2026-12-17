@@ -1,0 +1,48 @@
+SKEMZ 0.18.0
+
+Format des fichiers
+- Un schéma où un multipaire est branché sur des connecteurs choisis
+  (« 1-4, 7… ») est enregistré au format 5 : la 0.17 refuse de l'ouvrir
+  (elle le dessinerait faux). Tous les autres schémas restent lisibles par
+  la 0.17, familles comprises (couleurs gardées).
+- Si un collègue ouvre et enregistre un schéma avec la 0.17, les familles
+  personnalisées de Réglages reviennent à celles d'usine.
+
+Nouveautés depuis la 0.17
+
+Remplacer un objet
+- Sélectionner un objet, bouton « Remplacer » : par un symbole de la
+  bibliothèque, par une image de l'ordinateur, ou (pour une image) par un
+  rectangle. Liens, fiche et connecteurs restent en place : on remplace un
+  rectangle « Console son » par le vrai symbole sans rien recâbler.
+
+Multipaire sur des connecteurs choisis
+- Fiche du lien, Port de départ ou d'arrivée : « 1-4, 7, 9-13 ». Le lien
+  s'ouvre en éventail sur ces connecteurs, les autres restent libres.
+- Contrôlé à la saisie : autant de numéros que de câbles, connecteurs qui
+  existent (« IN 13 n'existe pas (12 sur cet objet) »).
+
+Familles de câbles
+- Réglages > onglet « Familles de câbles » : Vidéo (vert), Son primaire
+  (jaune), Son secondaire (bleu), Réseau, DMX, Alimentation, Autre. Couleur,
+  nom et câbles types modifiables ; on peut en ajouter et en retirer.
+- La famille colore le lien. Choix dans la barre du lien ou dans sa fiche.
+- Le lien suivant reprend la famille du dernier.
+- Dans la fiche, bouton « Liste » à côté du câble : les câbles types de la
+  famille (SDI 12G, XLR, Cat6…). Le champ reste libre.
+- PDF : légende « Câbles : » des familles utilisées ; colonne Famille dans
+  le tableau des connexions (PDF, CSV, Excel).
+
+Corrections
+- Un lien déjà tracé ne saute plus sur un port réseau quand on remplit les
+  cartes réseau d'un objet (ex. un lien SDI qui passait sur NET 1). Pour
+  mettre un lien sur le réseau : glisser son extrémité sur le port réseau.
+- Un lien qui traverse une zone de fond se sélectionne d'un clic (avant, le
+  clic prenait la zone).
+- Échap dans une fiche ou dans Réglages ferme d'abord le menu ou le
+  sélecteur de couleur ouvert, plus toute la fenêtre sans enregistrer.
+
+Agent (extension Claude)
+- modifier : remplacer_par (un objet de la bibliothèque, ou « rectangle »).
+- fiche_modifier sur un lien : famille (vérifiée), ports en liste « 1-4, 7 ».
+- Réglages : familles de câbles lisibles et modifiables.

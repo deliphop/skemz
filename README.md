@@ -4,7 +4,7 @@ Schémas techniques (flux de signal, câblage, régie) sur un tableau blanc loca
 
 SKEMZ s'appelait « Tableau » jusqu'à la version 0.5.
 
-## ▶ **Regarder le tutoriel vidéo**
+ ## ▶ **Regarder le tutoriel vidéo**
 
 [![Tutoriel SKEMZ](https://img.youtube.com/vi/60K2Z1Hc68U/hqdefault.jpg)](https://www.youtube.com/watch?v=60K2Z1Hc68U)
 
@@ -129,12 +129,14 @@ Chaque champ a sa coche **Sur le schéma** : les champs cochés s'affichent sous
 
 Un fichier enregistré avant la 0.15 s'ouvre sans rien perdre : son adresse IP, son masque, etc. deviennent la carte réseau 1. Un objet posé depuis la bibliothèque reçoit sa fiche tout de suite ; un objet posé avant la 0.12 n'en a pas tant qu'on ne l'ouvre pas.
 
-**Double-clic sur une flèche** : sa fiche, avec l'étiquette, le port de départ, le port d'arrivée, le câble, la longueur, le repère et des notes. Les champs cochés s'ajoutent à l'étiquette sur la flèche : `SDI 12G · → IN 2 · 40 m`. Le bouton **Étiquette** de la barre écrit toujours directement sur la flèche.
+**Déplacer l'étiquette d'un lien** (0.18.1) : la glisser, elle suit le tracé. **Au milieu**, dans la barre du lien, la remet au centre. Elle garde sa place quand on déplace les objets.
+
+**Double-clic sur une flèche** : sa fiche, avec l'étiquette, la **famille** (vidéo, son… : donne la couleur, voir plus bas), le port de départ, le port d'arrivée, le câble, la longueur, le repère et des notes. Les champs cochés s'ajoutent à l'étiquette sur la flèche : `SDI 12G · → IN 2 · 40 m`. Le bouton **Étiquette** de la barre écrit toujours directement sur la flèche.
 
 **Export PDF, pages en plus** (Fichier > Exporter en PDF, cases à cocher) :
 
 - **Liste du matériel** : regroupée par fabricant et modèle, avec quantité, noms, emplacements, prix unitaire et total. Les images sans fiche ne sont pas comptées, et la page dit combien il y en a.
-- **Tableau des connexions** : une ligne par flèche (repère, de, port, vers, port, signal, câble, longueur). Une flèche en embranchement part de la source de sa flèche mère.
+- **Tableau des connexions** : une ligne par flèche (repère, de, port, vers, port, signal, câble, longueur ; colonne **Famille** dès qu'un lien en a une). Une flèche en embranchement part de la source de sa flèche mère.
 - **Plan d'adressage IP** : une ligne par carte réseau, rangées par réseau puis par adresse (colonnes Réseau et Carte dès qu'il y a des réseaux nommés ou plusieurs cartes) ; en rouge, celles qui ont un problème (IP en double dans le même réseau, passerelle hors réseau).
 - **Classeur Excel pour la compta** (`.xlsx`, à côté du PDF) : une feuille par tableau coché. Dans la liste du matériel, la colonne Total est une **formule** (`= Qté × Prix`) et la dernière ligne fait la **somme** : on peut corriger une quantité ou un prix dans Excel, tout se recalcule. Les prix sont des nombres au format `1'250.00`.
 - **CSV pour Excel** : les mêmes tableaux dans des fichiers à côté du PDF (`schema-materiel.csv`, `schema-connexions.csv`, `schema-adresses-ip.csv`). Séparateur `;`, UTF-8 : Excel les ouvre directement avec les accents. Les prix y sont écrits sans apostrophe (`1250`) pour qu'Excel les reconnaisse comme des nombres.
@@ -160,15 +162,20 @@ Ces pages sont en A4 paysage, à la suite du schéma, numérotées. Avec **Séle
 - **Brancher** : lâcher un lien sur un objet à connecteurs l'accroche au connecteur le plus proche (moitié gauche : une entrée, moitié droite : une sortie). Un lien tiré d'un « + » ou par un agent prend la première sortie libre au départ et la première entrée libre à l'arrivée. Pour changer de connecteur, sélectionner le lien et glisser son extrémité.
 - Connecteur libre : rond blanc ; utilisé : rond plein ; **utilisé par plusieurs liens : rouge**, à l'écran, dans le PDF et dans le tableau des connexions.
 - **Prises réseau, en haut.** Le réseau n'a pas de sens : ni entrée ni sortie. Un objet a par défaut **une prise réseau par carte réseau**, dessiné sur son bord du haut (`NET 1`, `NET 2`… dans l'ordre des cartes). Le champ **Prises réseau** le remplace : 24 pour un switch qui n'a qu'une IP d'administration. Lâcher un lien dans le haut d'un objet l'accroche au port réseau le plus proche. Entre un appareil et un objet qui n'a que des ports réseau (un switch), un lien tiré d'un « + » va de port réseau à port réseau, **sans pointe**. Dans le tableau des connexions, le port porte le nom de la carte : `NET 2 · Dante secondaire`.
+- **Un lien déjà tracé reste où il est** (0.18) : remplir les cartes réseau d'un objet ne fait plus sauter ses liens existants sur les ports réseau. Pour passer un lien sur le réseau, glisser son extrémité sur le port réseau. Seuls les liens tirés ensuite d'un « + » vont d'eux-mêmes au réseau.
 - Les ports (« OUT 3 », « IN 1-10 », « NET 2 ») remplissent tout seuls les colonnes Port du tableau des connexions ; un port écrit à la main dans la fiche du lien l'emporte.
 
-**Un lien pour plusieurs câbles.** Dans la fiche d'un lien, **Nombre de câbles** (ex. 10) : un seul trait, barré d'un petit tiret avec le nombre, au lieu de 10 fils. Sur un objet à connecteurs, le lien occupe 10 connecteurs de suite (une barre les regroupe). Le tableau des connexions garde **une ligne** pour ce lien, avec une colonne **Qté**, et le total des câbles en bas.
+**Un lien pour plusieurs câbles.** Dans la fiche d'un lien, **Nombre de câbles** (ex. 10) : un seul trait, barré d'un petit tiret avec le nombre, au lieu de 10 fils. Sur un objet à connecteurs, le lien occupe 10 connecteurs de suite (une barre les regroupe).
+
+**Choisir les connecteurs d'un multipaire** (0.18). Dans la fiche du lien, **Port de départ** ou **Port d'arrivée** accepte une liste de numéros : `1-4, 7, 9-13` (tirets pour une plage, virgules ou points-virgules entre les morceaux). Il faut autant de numéros que de câbles, et des connecteurs qui existent : sinon le champ passe en rouge et dit pourquoi (`IN 13 n'existe pas (12 sur cet objet)`). Le lien s'ouvre alors sur ces connecteurs, les autres restant libres pour d'autres liens : **en peigne** pour un lien coudé (un tronc parallèle au bord, à distance de l'objet, et un départ droit par fil), **en éventail** pour un lien droit (les fils partent d'un point d'autant plus éloigné qu'ils couvrent de connecteurs). Les autres liens contournent le peigne quand ils le peuvent. Une liste qui se suit (`3-12`) est dessinée avec la barre habituelle.
+
+**Numéroter les fils** (0.18.1). Bouton **N° des fils** dans la barre d'un lien de plusieurs câbles : chaque fil reçoit son numéro (1, 2… dans l'ordre des connecteurs), écrit sur son départ, aux deux bouts, en peigne. On lit ainsi que le fil 5 part de OUT 5 et arrive sur IN 6. Les numéros s'affichent quand le zoom est assez grand, et toujours dans le PDF. Changer ensuite le nombre de câbles remet le lien sur des connecteurs à la suite. Un texte qui n'est pas une liste de numéros (`Stagebox A`) reste du texte libre, comme avant. Le tableau des connexions garde **une ligne** pour ce lien, avec une colonne **Qté**, et le total des câbles en bas.
 
 **Formes de fond.** Un rectangle, une ellipse ou un post-it peut devenir un **Fond** (bouton dans la barre au-dessus) : une zone « Régie » ou « Plateau » sur laquelle on pose des objets. Un fond n'a pas de « + », on ne peut pas y accrocher de lien, et les liens la traversent au lieu de la contourner. Activer « Fond » la passe derrière tout le reste : on peut dessiner la zone après les objets. Même sans fond, le « + » d'un petit objet posé sur une grande forme ne saute plus vers la grande quand la souris va le chercher.
 
 **Instruments hors liste du matériel.** Les objets de la catégorie Instruments ne sont pas comptés dans la liste du matériel (ils appartiennent souvent aux musiciens) ; la page le signale. Case **Compter dans la liste du matériel** dans la fiche pour changer, objet par objet.
 
-## Réglages du schéma : épaisseur des liens, taille du texte
+## Réglages du schéma : épaisseur des liens, taille du texte, familles de câbles
 
 Bouton **Réglages**, à côté de **Fichier**. Les réglages sont **enregistrés dans le schéma** : il s'affiche et s'imprime pareil chez tout le monde. Les changements se voient tout de suite derrière la fenêtre ; **Appliquer** les garde (un **Cmd+Z** les annule), **Annuler** remet tout comme avant.
 
@@ -177,7 +184,25 @@ Bouton **Réglages**, à côté de **Fichier**. Les réglages sont **enregistré
 - **Texte sous les objets** : pour **chaque champ** de la fiche (nom, modèle, emplacement…) et chaque champ des cartes réseau (nom de la carte, IP, VLAN, ports…), une taille (petit, normal, grand, très grand) et le gras. Par exemple le nom en grand et gras, l'IP en petit. Sur une ligne qui réunit plusieurs champs (`Dante primaire : IP … · VLAN …`), chaque morceau garde sa taille, aligné sur la même ligne de base. Ce tableau règle la **taille** ; ce qui s'affiche se choisit toujours dans chaque fiche (case **Sur le schéma**).
 - **Utiliser pour mes nouveaux schémas** : tes prochains schémas (**Fichier > Nouveau**, et ceux créés par un agent) démarrent avec ces réglages. Gardé sur cet ordinateur, dans `reglages-nouveaux-schemas.json` à côté de la session. **Réglages d'usine** remet tout comme à l'origine.
 
+**Familles de câbles** (onglet de **Réglages**, 0.18). Une famille donne sa **couleur** au lien (et à son étiquette) et propose ses **câbles types** dans la fiche. Au départ : Vidéo (vert), Son primaire (jaune), Son secondaire (bleu), Réseau (violet), DMX (orange), Alimentation (rouge), Autre (gris). Tout se change : couleur, nom, liste des câbles (séparés par des virgules), **+ Ajouter une famille**, **Retirer**.
+
+- **Choisir la famille d'un lien** : bouton de famille dans la barre du lien, ou champ **Famille** de sa fiche. **Aucune** remet la couleur par défaut.
+- **Le lien suivant reprend la famille du dernier** : après un lien Son primaire, le prochain tracé est Son primaire (couleur comprise).
+- **Câble** : dans la fiche, bouton **Liste** à côté du champ : les câbles types de la famille (SDI 12G, XLR, Cat6…). Le champ reste libre.
+- Renommer ou recolorer une famille dans Réglages entraîne ses liens. Un lien dont on a changé la couleur à la main garde la sienne.
+- Le PDF ajoute sous le schéma une légende **Câbles :** avec les familles utilisées.
+
 Un lien peut aussi avoir **sa propre épaisseur** : bouton **Épaisseur** de sa barre, six crans ou **Comme le schéma**. Un lien réglé à la main garde son cran quand on change l'épaisseur du schéma ; le prochain lien tracé reprend le dernier cran choisi.
+
+## Remplacer un objet (0.18)
+
+Sélectionner **un** objet (image, rectangle, ellipse ou post-it ; pas une zone de fond), bouton **Remplacer** dans sa barre :
+
+- **Par un symbole de la bibliothèque…** : la bibliothèque s'ouvre avec un bandeau « Remplacer … » ; cliquer le nouveau symbole (**Annuler** ou Échap pour renoncer).
+- **Par une image de l'ordinateur…** : PNG, JPEG ou SVG.
+- **Par un rectangle** (pour une image).
+
+L'objet garde sa place, ses **liens**, sa **fiche** et ses **connecteurs** : on passe d'un rectangle « Console son » posé en vitesse au vrai symbole sans rien recâbler. Le dessin garde la hauteur de l'ancien, sans être déformé. Un rectangle devenu image : son texte devient le nom de la fiche, affiché dessous. Une image devenue rectangle : le nom passe dans le rectangle. Une fiche vide reçoit le modèle du symbole choisi. **Cmd+Z** annule.
 
 ## Bibliothèque d'objets
 
@@ -270,7 +295,7 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 
 À l'exécution : décocher **Vérifier les mises à jour**, relancer, puis `lsof -i -a -c skemz` (Mac, Linux) ne doit rien afficher. Avec la case cochée, on voit au plus une connexion à `api.github.com` au lancement, une fois par jour.
 
-## Limites connues (version 0.17)
+## Limites connues (version 0.18.1)
 
 - Un seul utilisateur à la fois par schéma : pas d'édition à plusieurs. Le verrou de présence prévient, il n'empêche pas.
 - La mise en forme s'applique au bloc entier : pas de gras sur un seul mot.
@@ -284,7 +309,8 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 - Une image redimensionnée en gardant ses proportions ne se cale pas sur les repères.
 - Routage automatique : chaque flèche essaie plusieurs tracés (L, Z, U et couloirs parallèles) et garde le meilleur, en évitant les formes et les autres flèches. Des flèches qui partent du même point partagent un tronc, si elles ont la même allure (mêmes pointes, même trait) ; sinon, ou accrochées à des points différents, elles gardent chacune leur couloir. Les liens contournent aussi les lignes de fiche affichées sous les objets. Ce n'est pas un contournement complet : dans un tableau très dense, une flèche peut traverser une forme. Il reste alors l'ajustement à la main.
 - Sur une ellipse, un bout fixé se place toujours au milieu d'un côté.
-- L'étiquette d'une flèche est toujours au milieu de son tracé.
+- Une étiquette se déplace le long de son lien, pas à côté. Sur un lien sélectionné, la poignée du segment du milieu peut tomber sous l'étiquette : attraper l'étiquette par un autre endroit du texte.
+- Numéros des fils : 1, 2… dans l'ordre des connecteurs, pas le numéro de paire réel du multipaire (une paire 7 câblée sur l'IN 1 s'appelle « 1 »).
 - Le tableau des connexions garde les colonnes « De » et « Vers » même pour un lien sans pointe : c'est l'ordre dans lequel il a été tracé.
 - Connecteurs : entrées à gauche, sorties à droite, réseau en haut ; jamais en bas. Pas de nom par connecteur (« SDI 1 », « Ref ») mais un numéro ; au plus 512 de chaque. Sur une image agrandie pour ses connecteurs, les ronds sont sur le boîtier, pas sur le dessin.
 - Un port réseau est rattaché à la carte de même numéro (NET 2 = carte 2) : retirer une carte décale les suivantes, et les liens restent sur leur numéro de port. Plusieurs ports pour une même carte (deux prises en redondance sur une seule IP) : saisir le nombre de ports à la main, le nom de carte n'apparaît alors que sur les premiers.
@@ -306,7 +332,10 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 - MCP : un seul schéma ouvert dans l'app à la fois ; deux agents qui écrivent le même fichier en même temps, le dernier gagne. Le rangement automatique (`disposer`) range les blocs reliés en colonnes et aligne tous les autres (tableau, zone de fond comprise) sur une rangée à la suite : à appeler avant d'ajouter tableau et zones, pas après.
 - Fiches : les champs sont fixes (pas de champ personnalisé), un seul prix par objet, une seule adresse IP par carte réseau (pas d'alias : en ajouter une carte), IPv4 seulement. Le prix est en CHF, sans TVA ni remise.
 - Les lignes de fiche sous un objet ne sont pas cliquables et ne comptent pas pour les repères d'alignement. Un objet posé juste en dessous peut les recouvrir.
-- Tableau des connexions : les ports sont du texte libre, SKEMZ ne vérifie pas qu'un port est utilisé deux fois.
+- Tableau des connexions : un port écrit en texte libre (`Stagebox A`) n'est pas vérifié ; une liste de numéros (`1-4, 7`) l'est.
+- **Format 5 (0.18)** : un schéma où un multipaire est sur des connecteurs choisis (`1-4, 7…`) est enregistré au format 5, que la 0.17 refuse d'ouvrir (elle le dessinerait faux). Les autres schémas restent lisibles par la 0.17. Si un collègue n'a pas encore la 0.18, éviter les listes non suivies.
+- Éventail : la pointe de flèche n'est pas dessinée du côté de l'éventail (le sens se lit à l'autre bout et dans le tableau des connexions).
+- Familles : une par lien. Le même câble ne peut pas être « Vidéo » et « Réseau » à la fois (un NDI : choisir).
 - Liste du matériel : les objets sont regroupés par fabricant et modèle exactement (« AW-UE150 » et « AWUE150 » font deux lignes).
 - Base GDM : lue depuis un export, jamais depuis GDM directement (pas de connexion) : refaire l'export pour avoir les dernières entrées. Un rack posé l'est en grille, sans câblage ni ordre dans la baie. La colonne identifiant doit s'appeler « ID » ou être la dernière colonne sans titre, comme dans l'export actuel ; si GDM change son export, l'import peut demander une adaptation.
 - Mises à jour : il faut que les paquets soient publiés sur GitHub **avec leur fichier `.minisig`**, sinon SKEMZ se contente de proposer le téléchargement. Une mise à jour ne revient pas en arrière : pour reprendre une ancienne version, la télécharger à la main.

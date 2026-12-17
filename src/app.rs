@@ -27,6 +27,8 @@ mod reglages_ui;
 mod gdm_ui;
 #[path = "maj_ui.rs"]
 mod maj_ui;
+#[path = "remplacer.rs"]
+mod remplacer;
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Event, FontId, Key, Modifiers, PointerButton, Pos2, Rect,
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
@@ -154,6 +156,8 @@ enum Drag {
     Segment { before: Board, edge: Id, base: Vec<Pos2>, k: usize, horizontal: bool, start: Pos2 },
     /// Largeur d'une colonne de tableau.
     ColResize { before: Board, id: Id, col: usize, start: Pos2, orig_w: f32 },
+    /// Étiquette glissée le long de son lien.
+    Label { before: Board, edge: Id },
 }
 
 /// Poignées d'une flèche sélectionnée.
@@ -235,6 +239,10 @@ pub struct SkemzApp {
     new_dashed: bool,
     /// Épaisseur du dernier lien réglé à la main (None : celle du schéma).
     new_width: Option<u8>,
+    /// Famille de câbles du dernier lien choisi : le suivant la reprend.
+    new_family: Option<String>,
+    /// Étiquettes des liens dessinées à la dernière image (écran), pour les attraper.
+    label_hits: std::cell::RefCell<Vec<(Id, Rect)>>,
     /// Mises à jour : état partagé avec le fil réseau, préférences, bandeau.
     maj: crate::maj::Shared,
     maj_prefs: crate::maj::Prefs,
@@ -246,6 +254,9 @@ pub struct SkemzApp {
     lock_held: Option<(PathBuf, u64)>,
     last_beat: f64,
     lock_prompt: Option<disk_ui::LockPrompt>,
+    /// Objet dont on remplace l'apparence : le prochain clic dans la
+    /// bibliothèque le remplace au lieu de poser un nouvel objet.
+    replace_target: Option<Id>,
 }
 
 impl SkemzApp {
@@ -304,6 +315,8 @@ impl SkemzApp {
             new_heads: board::Heads::End,
             new_dashed: false,
             new_width: None,
+            new_family: None,
+            label_hits: Default::default(),
             maj: std::sync::Arc::new(std::sync::Mutex::new(crate::maj::State::Idle)),
             maj_prefs: crate::maj::load_prefs(),
             maj_manual: false,
@@ -312,6 +325,7 @@ impl SkemzApp {
             lock_held: None,
             last_beat: f64::NEG_INFINITY,
             lock_prompt: None,
+            replace_target: None,
         };
         crate::maj::cleanup();
         // Une vérification par jour au plus, en arrière-plan ; hors ligne,
@@ -893,6 +907,9 @@ impl SkemzApp {
             self.delete_selection();
         }
         if esc {
+            if self.replace_target.take().is_some() {
+                self.status = "Remplacement annulé".into();
+            }
             self.selection.clear();
             self.selected_edge = None;
             self.tool = Tool::Select;
@@ -1152,6 +1169,11 @@ impl SkemzApp {
         {
             if let Some(h) = self.edge_handle_hit(origin, sp).filter(|_| !space) {
                 self.begin_edge_handle_drag(h, origin, sp);
+            } else if let Some(eid) = self.label_hit(sp).filter(|_| !space && self.tool == Tool::Select) {
+                self.stop_editing();
+                self.selection.clear();
+                self.selected_edge = Some(eid);
+                self.drag = Drag::Label { before: self.board.clone(), edge: eid };
             } else {
                 match self.plus_hit(origin, sp) {
                     Some((id, side)) if !space => self.begin_plus_drag(id, side),
@@ -1205,6 +1227,10 @@ impl SkemzApp {
                 }
             } else if self.plus_hit(origin, sp).is_some() {
                 CursorIcon::PointingHand
+            } else if matches!(self.drag, Drag::Label { .. }) {
+                CursorIcon::Grabbing
+            } else if self.label_hit(sp).is_some() {
+                CursorIcon::Grab
             } else if self.col_border_hit(to_world(self, sp)).is_some() || matches!(self.drag, Drag::ColResize { .. }) {
                 CursorIcon::ResizeHorizontal
             } else if self.handle_hit(origin, sp).is_some() || matches!(self.drag, Drag::Resize { .. }) {
@@ -1294,6 +1320,12 @@ impl SkemzApp {
                 } else if let Some((id, col)) = border {
                     let orig_w = self.board.node(id).and_then(|n| n.table.as_ref()).map(|t| t.cols[col]).unwrap_or(0.0);
                     self.drag = Drag::ColResize { before: self.board.clone(), id, col, start: w, orig_w };
+                } else if self.board.node_at(w).is_some() && self.node_at_click(w).is_none() {
+                    // Un lien qui passe sur une zone de fond : c'est lui qu'on vise.
+                    if let Some((e, _)) = self.edge_near(w, 6.0 / self.cam.zoom, None) {
+                        self.selection.clear();
+                        self.selected_edge = Some(e);
+                    }
                 } else if let Some(id) = self.board.node_at(w) {
                     if !self.selection.contains(&id) {
                         if shift {
@@ -1405,6 +1437,17 @@ impl SkemzApp {
                     e.points = full[1..full.len() - 1].to_vec();
                 }
             }
+            Drag::Label { edge, .. } => {
+                let edge = *edge;
+                if let Some(path) = self.routes.1.get(&edge)
+                    && let Some(e) = self.board.edge(edge)
+                {
+                    let (t, _, _) = route::project(&crate::ports::visible_path(&self.board, e, path), w);
+                    if let Some(e) = self.board.edge_mut(edge) {
+                        e.label_t = Some(t.clamp(0.02, 0.98));
+                    }
+                }
+            }
             Drag::Marquee { start, cur, base } => {
                 *cur = w;
                 let mut sel = base.clone();
@@ -1421,7 +1464,7 @@ impl SkemzApp {
     fn end_drag(&mut self) {
         self.guides.clear();
         match std::mem::replace(&mut self.drag, Drag::None) {
-            Drag::EdgeEnd { before, .. } | Drag::Segment { before, .. } | Drag::ColResize { before, .. } => {
+            Drag::EdgeEnd { before, .. } | Drag::Segment { before, .. } | Drag::ColResize { before, .. } | Drag::Label { before, .. } => {
                 if !before.same_content(&self.board) {
                     self.history.push(before);
                     self.changed();
@@ -1486,7 +1529,7 @@ impl SkemzApp {
         }
         match self.tool {
             Tool::Select => {
-                if let Some(id) = self.board.node_at(w) {
+                if let Some(id) = self.node_at_click(w) {
                     if shift {
                         if let Some(pos) = self.selection.iter().position(|x| *x == id) {
                             self.selection.remove(pos);
@@ -1517,6 +1560,16 @@ impl SkemzApp {
         }
     }
 
+    /// Bloc visé par un clic : une zone de fond ne masque pas un lien qui
+    /// passe dessus (on vise le lien).
+    fn node_at_click(&self, w: Pos2) -> Option<Id> {
+        let id = self.board.node_at(w)?;
+        if self.board.node(id).is_some_and(|n| n.fond) && self.edge_near(w, 6.0 / self.cam.zoom, None).is_some() {
+            return None;
+        }
+        Some(id)
+    }
+
     fn double_click(&mut self, w: Pos2) {
         if let Some(id) = self.board.node_at(w)
             && let Some((r, c)) = self.cell_at(id, w)
@@ -1526,7 +1579,7 @@ impl SkemzApp {
             }
             return;
         }
-        if let Some(id) = self.board.node_at(w) {
+        if let Some(id) = self.node_at_click(w) {
             // Un objet (image) : sa fiche.
             if self.board.node(id).is_some_and(|n| n.kind == Kind::Image) {
                 self.open_fiche(fiche_ui::FicheTarget::Node(id));
@@ -1769,6 +1822,9 @@ impl SkemzApp {
             let Some(path) = self.routes.1.get(&e.id) else { continue };
             let w = self.board.reglages.width(e.epaisseur);
             let width = (w * z).max(1.5);
+            // Câbles sur des connecteurs qui ne se suivent pas : éventail.
+            let fans = [crate::ports::fan(&self.board, e, false), crate::ports::fan(&self.board, e, true)];
+            let path = &crate::ports::trim_to_fan(path, fans[0].as_ref(), fans[1].as_ref());
             let pts: Vec<Pos2> = path.iter().map(|p| self.cam.to_screen(origin, *p)).collect();
             if self.selected_edge == Some(e.id) {
                 painter.add(Shape::line(rounded(&pts, CORNER * z), Stroke::new(width + 5.0, ACCENT.gamma_multiply(0.35))));
@@ -1778,8 +1834,30 @@ impl SkemzApp {
             draw_link(painter, &pts, Stroke::new(width, c32(e.color)), crate::reglages::Reglages::head_for(w) * z.max(0.5), CORNER * z, heads, e.dashed);
             // Plusieurs câbles : trait en travers et leur nombre.
             let qty = e.quantity();
-            for end in [e.from, e.to] {
-                if let Some((a, b)) = crate::ports::bracket(&self.board, end) {
+            for (end, fan) in [e.from, e.to].into_iter().zip(&fans) {
+                if let Some(f) = fan {
+                    let col = c32(e.color);
+                    let thin = Stroke::new((width * 0.7).max(1.2), col);
+                    if let Some((a, b)) = f.trunk {
+                        painter.line_segment([self.cam.to_screen(origin, a), self.cam.to_screen(origin, b)], Stroke::new((width * 0.85).max(1.4), col));
+                    }
+                    for wire in &f.wires {
+                        let pts: Vec<Pos2> = wire.iter().map(|p| self.cam.to_screen(origin, *p)).collect();
+                        painter.add(Shape::line(pts, thin));
+                    }
+                    painter.circle_filled(self.cam.to_screen(origin, f.junction), (width * 0.9).max(2.0), col);
+                    // Numéro de chaque fil, dans une pastille qui coupe le trait.
+                    let size = crate::ports::WIRE_NUMBER_SIZE * z;
+                    if size >= 5.0 {
+                        let tc = if is_dark(e.color) { col } else { darker(e.color) };
+                        for (at, k) in &f.numbers {
+                            let g = painter.layout_no_wrap(k.to_string(), FontId::new(size, crate::fonts::FontChoice::Inter.family(true, false)), tc);
+                            let r = Rect::from_center_size(self.cam.to_screen(origin, *at), g.size());
+                            painter.rect_filled(r.expand2(vec2(1.5, 0.0) * z), CornerRadius::same(2), CANVAS_BG);
+                            painter.galley(r.min, g, tc);
+                        }
+                    }
+                } else if let Some((a, b)) = crate::ports::bracket(&self.board, end) {
                     painter.line_segment([self.cam.to_screen(origin, a), self.cam.to_screen(origin, b)], Stroke::new(width * 1.6, c32(e.color)));
                 }
             }
@@ -1798,19 +1876,22 @@ impl SkemzApp {
             }
         }
         // Étiquettes par-dessus les lignes : un fond couleur canvas « coupe » la ligne.
+        let mut hits = Vec::new();
         for e in &self.board.edges {
             let label = crate::fiche::edge_text(e);
             if label.is_empty() || self.editing_label == Some(e.id) {
                 continue;
             }
             let Some(path) = self.routes.1.get(&e.id) else { continue };
-            let at = self.cam.to_screen(origin, route::point_at(path, 0.5));
+            let at = self.cam.to_screen(origin, route::point_at(&crate::ports::visible_path(&self.board, e, path), e.label_at()));
             let color = if is_dark(e.color) { c32(e.color) } else { darker(e.color) };
             let g = painter.layout_no_wrap(label, FontId::proportional(self.label_size()), color);
             let r = Rect::from_center_size(at, g.size());
             painter.rect_filled(r.expand2(vec2(6.0, 2.0) * z.max(0.5)), CornerRadius::same(3), CANVAS_BG);
             painter.galley(r.min, g, color);
+            hits.push((e.id, r.expand(2.0)));
         }
+        *self.label_hits.borrow_mut() = hits;
     }
 
     fn label_size(&self) -> f32 {
@@ -1980,15 +2061,23 @@ impl SkemzApp {
     /// Nouveau lien : mêmes pointes et pointillés que le dernier choisi, ou
     /// que sa flèche mère pour un embranchement (même signal).
     fn add_link(&mut self, from: End, to: End, color: [u8; 4]) -> Id {
-        let (heads, dashed, width) = match from.edge_id().and_then(|p| self.board.edge(p)) {
-            Some(parent) => (parent.heads, parent.dashed, parent.epaisseur),
-            None => (self.new_heads, self.new_dashed, self.new_width),
+        let (heads, dashed, width, family) = match from.edge_id().and_then(|p| self.board.edge(p)) {
+            Some(parent) => (parent.heads, parent.dashed, parent.epaisseur, parent.fiche.as_ref().map(|f| f.get("famille").to_string())),
+            None => (self.new_heads, self.new_dashed, self.new_width, self.new_family.clone()),
         };
+        // Famille reprise : sa couleur, si elle existe encore dans ce schéma.
+        let family = family.and_then(|f| self.board.reglages.famille(&f).map(|fa| (fa.nom.clone(), fa.couleur)));
+        let color = family.as_ref().map_or(color, |(_, c)| *c);
         let id = self.board.add_edge(from, to, color, EdgeStyle::Elbow);
         if let Some(e) = self.board.edge_mut(id) {
             e.heads = heads;
             e.dashed = dashed;
             e.epaisseur = width;
+            if let Some((nom, _)) = family {
+                let mut f = crate::fiche::Fiche::default();
+                f.set("famille", &nom);
+                e.fiche = Some(f);
+            }
         }
         self.board.auto_ports(id);
         // Réseau : pas de sens, donc pas de pointe (sauf choix fait avant).
@@ -2180,6 +2269,11 @@ impl SkemzApp {
             .filter(|(_, d)| *d <= 9.0)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(h, _)| h)
+    }
+
+    /// Étiquette de lien sous le pointeur (la plus haute).
+    fn label_hit(&self, sp: Pos2) -> Option<Id> {
+        self.label_hits.borrow().iter().rev().find(|(_, r)| r.contains(sp)).map(|(id, _)| *id)
     }
 
     fn begin_edge_handle_drag(&mut self, h: EdgeHandle, origin: Pos2, sp: Pos2) {
@@ -2642,6 +2736,12 @@ impl SkemzApp {
                                 self.open_fiche(fiche_ui::FicheTarget::Node(id));
                             }
                         }
+                        if let [id] = self.selection[..]
+                            && self.editing.is_none()
+                            && self.replaceable(id)
+                        {
+                            self.replace_menu(ui, id);
+                        }
                     });
                 });
             });
@@ -2777,14 +2877,32 @@ impl SkemzApp {
             self.new_dashed = !dashed;
         }
         self.width_menu(ui, eid);
+        self.family_menu(ui, eid);
         let tip = if branch { "Un embranchement part toujours de sa flèche" } else { "Échanger le départ et l'arrivée (ports compris)" };
         if ui.add_enabled(!branch && heads != board::Heads::Both, egui::Button::new("Inverser")).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
             self.checkpoint();
             self.board.reverse_edge(eid);
         }
+        // Plusieurs câbles sur des connecteurs : numéroter les fils.
+        let (multi, numeroter, moved) = match self.board.edge(eid) {
+            Some(e) => (e.quantity() > 1 && (matches!(e.from, End::Port { .. }) || matches!(e.to, End::Port { .. })), e.numeroter, e.label_t.is_some()),
+            None => return,
+        };
+        if multi && ui.selectable_label(numeroter, "N° des fils").on_hover_text("Numéroter chaque fil (paire) aux deux bouts, en peigne").clicked() {
+            self.checkpoint();
+            if let Some(e) = self.board.edge_mut(eid) {
+                e.numeroter = !numeroter;
+            }
+        }
         ui.separator();
-        if ui.button("Étiquette").on_hover_text("Écrire sur la flèche").clicked() {
+        if ui.button("Étiquette").on_hover_text("Écrire sur la flèche ; glisser l'étiquette pour la déplacer le long du lien").clicked() {
             self.start_label_edit(eid);
+        }
+        if moved && ui.button("Au milieu").on_hover_text("Remettre l'étiquette au milieu du lien").clicked() {
+            self.checkpoint();
+            if let Some(e) = self.board.edge_mut(eid) {
+                e.label_t = None;
+            }
         }
         if ui.button("Fiche…").on_hover_text("Ports, câble, longueur, repère (ou double-clic sur la flèche)").clicked() {
             self.open_fiche(fiche_ui::FicheTarget::Edge(eid));

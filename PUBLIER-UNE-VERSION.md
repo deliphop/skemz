@@ -27,25 +27,26 @@ minisign -G
 1. **Paquets.** Vérifie le numéro dans `Cargo.toml`, puis construis les paquets (`./construire-paquets.sh`). Tu as aussi pu les recevoir tout faits.
 2. **Signer** les trois paquets que SKEMZ sait installer, depuis le dossier qui les contient :
    ```sh
-   minisign -Sm SKEMZ-0.17.0-Mac.zip SKEMZ-0.17.0-Windows-portable.zip SKEMZ-0.17.0-x86_64.AppImage
+   minisign -Sm SKEMZ-0.18.1-Mac.zip SKEMZ-0.18.1-Windows-portable.zip SKEMZ-0.18.1-x86_64.AppImage
    ```
-   Cela crée `SKEMZ-0.17.0-Mac.zip.minisig` et les deux autres signatures. Garde les noms tels quels : SKEMZ cherche `<nom du paquet>.minisig`.
+   Cela crée `SKEMZ-0.18.1-Mac.zip.minisig` et les deux autres signatures. Garde les noms tels quels : SKEMZ cherche `<nom du paquet>.minisig`.
 3. **Vérifier** (facultatif, rassurant) :
    ```sh
-   minisign -Vm SKEMZ-0.17.0-Mac.zip -p minisign.pub
+   minisign -Vm SKEMZ-0.18.1-Mac.zip -p minisign.pub
    ```
-4. **Publier** la release sur GitHub. L'étiquette doit être `v0.17.0`, le même numéro que `Cargo.toml`. Tu peux le faire avec `gh`, depuis le dossier du projet :
+4. **Pousser le code d'abord** (GitHub Desktop : copier les fichiers de `skemz.zip` dans le dossier du dépôt, Commit, puis Push). Sinon la release pointe sur l'ancien code et l'archive « Source code » de GitHub est fausse.
+5. **Publier** la release sur GitHub. L'étiquette doit être `v0.18.1`, le même numéro que `Cargo.toml`. Tu peux le faire avec `gh`, depuis le dossier du projet :
    ```sh
-   gh release create v0.17.0 --title "SKEMZ 0.17.0" --notes-file NOUVEAUTES-0.17.txt \
-     SKEMZ-0.17.0-Mac.zip SKEMZ-0.17.0-Mac.zip.minisig \
-     SKEMZ-0.17.0-Windows-portable.zip SKEMZ-0.17.0-Windows-portable.zip.minisig \
-     SKEMZ-0.17.0-x86_64.AppImage SKEMZ-0.17.0-x86_64.AppImage.minisig \
-     SKEMZ-0.17.0-pour-Windows.exe SKEMZ-0.17.0.mcpb
+   gh release create v0.18.1 --title "SKEMZ 0.18.1" --notes-file NOUVEAUTES-0.18.1.txt \
+     SKEMZ-0.18.1-Mac.zip SKEMZ-0.18.1-Mac.zip.minisig \
+     SKEMZ-0.18.1-Windows-portable.zip SKEMZ-0.18.1-Windows-portable.zip.minisig \
+     SKEMZ-0.18.1-x86_64.AppImage SKEMZ-0.18.1-x86_64.AppImage.minisig \
+     SKEMZ-0.18.1-pour-Windows.exe SKEMZ-0.18.1.mcpb
    ```
    Tu peux aussi passer par la page Releases du site.
    - Pas de case « pre-release », pas de brouillon : GitHub ne montre comme « Latest » que les versions publiées.
-   - L'installateur Windows et l'extension `.mcpb` servent aux nouvelles installations. La mise à jour automatique, elle, utilise le zip portable même pour une installation faite avec l'installateur : elle n'y remplace que `SKEMZ.exe`.
-5. **Contrôler** : sur un poste en version précédente, **Fichier > Rechercher une mise à jour**.
+   - L'installateur Windows et l'extension `.mcpb` servent aux nouvelles installations. La mise à jour automatique utilise le zip portable même pour une installation faite avec l'installateur : elle n'y remplace que `SKEMZ.exe`.
+6. **Contrôler** : sur un poste en version précédente, **Fichier > Rechercher une mise à jour**.
 
 ## Ce que fait SKEMZ de son côté
 

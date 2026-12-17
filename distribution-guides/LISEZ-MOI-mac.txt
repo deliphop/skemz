@@ -77,6 +77,16 @@ Réglages (bouton à côté de Fichier) : épaisseur des liens (6 crans), taille
 des étiquettes, taille et gras de chaque champ affiché sous les objets.
 Enregistrés dans le schéma. Un lien peut avoir sa propre épaisseur (barre
 du lien, bouton Épaisseur).
+Familles de câbles (Réglages, onglet « Familles de câbles ») : Vidéo en vert,
+Son primaire jaune, Son secondaire bleu, Réseau, DMX, Alimentation, Autre.
+La famille colore le lien et propose ses câbles (bouton « Liste » de la fiche).
+Le lien suivant reprend la famille du dernier. Tout se renomme et se recolore.
+Multipaire sur des entrées choisies : fiche du lien, Port d'arrivée
+« 1-4, 7, 9-13 » ; le lien s'ouvre en peigne sur ces connecteurs.
+Bouton « N° des fils » : chaque fil numéroté aux deux bouts.
+Étiquette d'un lien : la glisser pour la déplacer le long du lien.
+Remplacer : sélectionner un objet, bouton « Remplacer » : par un symbole de la
+bibliothèque, une image ou un rectangle. Liens, fiche et connecteurs restent.
 À l'export PDF (Cmd+E), cases à cocher pour ajouter la liste du matériel, le
 tableau des connexions et le plan d'adressage IP (aussi en CSV pour Excel).
 Le plan d'adressage révèle le réseau : ne l'envoyer qu'aux bonnes personnes.

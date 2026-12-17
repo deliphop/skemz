@@ -21,6 +21,13 @@ pub(super) enum LibDialog {
     Delete(Item),
 }
 
+impl LibraryState {
+    /// Nom et catégorie d'un symbole de la bibliothèque.
+    pub fn item_info(&self, path: &Path) -> Option<(String, String)> {
+        self.items.iter().find(|it| it.path == path).map(|it| (it.name.clone(), it.category.clone()))
+    }
+}
+
 pub(super) struct LibraryState {
     pub open: bool,
     app_dir: PathBuf,
@@ -231,6 +238,22 @@ impl SkemzApp {
                 ui.menu_button("Options", |ui| self.library_menu(ui));
             });
         });
+        // Remplacement en cours : le dire, et pouvoir l'abandonner.
+        if let Some(id) = self.replace_target {
+            let name = self.board.node(id).map(|n| n.fiche.as_ref().map(|f| f.name()).filter(|s| s != "Objet").unwrap_or_else(|| n.text.trim().to_string())).unwrap_or_default();
+            egui::Frame::new().fill(ACCENT.gamma_multiply(0.15)).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(egui::RichText::new(if name.is_empty() { "Remplacer l'objet sélectionné".to_string() } else { format!("Remplacer « {name} »") }).strong());
+                ui.horizontal(|ui| {
+                    ui.weak("Cliquer le nouveau symbole.");
+                    if ui.small_button("Annuler").clicked() {
+                        self.replace_target = None;
+                        self.status = "Remplacement annulé".into();
+                    }
+                });
+            });
+            ui.add_space(4.0);
+        }
         let r = ui.add(egui::TextEdit::singleline(&mut self.lib.search).hint_text("Rechercher…").desired_width(f32::INFINITY));
         self.lib.typing = r.has_focus();
         ui.add_space(4.0);
@@ -355,7 +378,11 @@ impl SkemzApp {
 
         let resp = resp.on_hover_text(if it.category.is_empty() { it.name.clone() } else { format!("{} · {}", it.name, it.category) });
         if resp.clicked() {
-            self.insert_library_item(&it.path, None);
+            if self.replace_target.is_some() {
+                self.replace_with_library(&it.path);
+            } else {
+                self.insert_library_item(&it.path, None);
+            }
         }
         resp.context_menu(|ui| {
             if ui.button("Poser au centre du schéma").clicked() {

@@ -1,0 +1,27 @@
+SKEMZ 0.18.1
+
+Format des fichiers : inchangé. Un schéma de la 0.18.1 s'ouvre dans la 0.18.0
+(qui met les étiquettes au milieu et ne numérote pas les fils).
+
+Multipaire plus lisible
+- Lien coudé sur des connecteurs choisis : dessiné en peigne (un tronc
+  parallèle au bord, à distance de l'objet, et un départ droit par fil) au
+  lieu d'un éventail collé à l'objet.
+- Lien droit : l'éventail s'ouvre plus loin, d'autant plus qu'il couvre de
+  connecteurs, et chaque fil arrive droit sur son connecteur.
+- Les autres liens contournent le peigne quand ils le peuvent.
+- Le petit « 10 » du multipaire est écarté du bord.
+
+Numéroter les fils
+- Bouton « N° des fils » dans la barre d'un lien de plusieurs câbles :
+  chaque fil porte son numéro (1, 2…) aux deux bouts, en peigne. On lit que
+  le fil 5 part de OUT 5 et arrive sur IN 6. Aussi dans le PDF.
+
+Déplacer l'étiquette d'un lien
+- Glisser l'étiquette : elle suit le tracé du lien et garde sa place quand
+  on déplace les objets. « Au milieu » (barre du lien) la remet au centre.
+- Par défaut, l'étiquette se place au milieu de la partie visible du lien
+  (plus sur un peigne).
+
+Agent (extension Claude)
+- modifier sur un lien : numeroter, position_etiquette (0 à 1).

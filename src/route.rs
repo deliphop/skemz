@@ -265,7 +265,10 @@ pub fn route(board: &Board, from: End, to: End, style: EdgeStyle) -> Option<Vec<
 pub fn route_all(board: &Board) -> HashMap<Id, Vec<Pos2>> {
     let mut out: HashMap<Id, Vec<Pos2>> = HashMap::with_capacity(board.edges.len());
     let mut occupied: Vec<Occ> = Vec::new();
+    // Les liens en peigne d'abord : les autres contournent leurs fils.
+    let combed = |e: &Edge| crate::ports::fan(board, e, false).is_some() || crate::ports::fan(board, e, true).is_some();
     let mut pending: Vec<&Edge> = board.edges.iter().collect();
+    pending.sort_by_key(|e| !combed(e));
     loop {
         let before = pending.len();
         pending.retain(|e| {
@@ -276,6 +279,14 @@ pub fn route_all(board: &Board) -> HashMap<Id, Vec<Pos2>> {
             let who = Who::of_edge(e);
             if let Some(path) = route_edge(board, e.from, e.to, e.style, &e.points, who, &out, &occupied) {
                 occupied.extend(Occ::of_path(&path, who));
+                for f in [crate::ports::fan(board, e, false), crate::ports::fan(board, e, true)].into_iter().flatten() {
+                    if let Some((a, b)) = f.trunk {
+                        occupied.extend(Occ::of_path(&[a, b], who));
+                    }
+                    for w in &f.wires {
+                        occupied.extend(Occ::of_path(w, who));
+                    }
+                }
                 out.insert(e.id, path);
             }
             false
@@ -326,6 +337,8 @@ pub fn fingerprint(board: &Board) -> u64 {
             }
         }
         (e.style as u8, e.heads as u8, e.dashed).hash(&mut h);
+        // Peignes : les autres liens les contournent.
+        (e.numeroter, e.quantity(), &e.ports_depart, &e.ports_arrivee).hash(&mut h);
         for p in &e.points {
             f(p.x, &mut h);
             f(p.y, &mut h);

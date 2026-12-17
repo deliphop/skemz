@@ -22,6 +22,8 @@ pub enum Sort {
     Count,
     /// Ports TCP/UDP : « 53000/udp, 80/tcp ».
     PortList,
+    /// Famille de câbles, parmi celles des réglages du schéma.
+    Famille,
 }
 
 pub struct Field {
@@ -72,6 +74,7 @@ const LEGACY_NET: &[&str] = &["ip", "masque", "passerelle", "dns", "vlan", "mac"
 
 /// Champs d'une flèche (l'étiquette, elle, reste le texte de la flèche).
 pub const EDGE_FIELDS: &[Field] = &[
+    field("famille", "Famille", "", "vidéo, son, réseau… : donne la couleur", Sort::Famille),
     field("quantite", "Nombre de câbles", "", "1 ; ex. 10 pour un multipaire", Sort::Count),
     field("port_depart", "Port de départ", "", "ex. SDI OUT 1", Sort::Text),
     field("port_arrivee", "Port d'arrivée", "", "ex. IN 3", Sort::Text),
@@ -406,10 +409,12 @@ pub fn lines_height(n: &Node, r: &crate::reglages::Reglages) -> f32 {
 pub fn port_text(e: &Edge, start: bool) -> String {
     let key = if start { "port_depart" } else { "port_arrivee" };
     let typed = e.fiche.as_ref().map(|f| f.get(key)).unwrap_or("");
-    if !typed.is_empty() {
+    let on_ports = (if start { e.from } else { e.to }).port_side().is_some();
+    // Des numéros tapés sur un objet à connecteurs : « IN 1-4, 7 ».
+    if !typed.is_empty() && !(on_ports && matches!(crate::board::parse_port_list(typed), Ok(Some(_)))) {
         return typed.to_string();
     }
-    (if start { e.from } else { e.to }).port_label().unwrap_or_default()
+    e.port_label_at(!start).unwrap_or_default()
 }
 
 /// Port d'un bout de lien pour les tableaux : comme `port_text`, avec le
@@ -736,12 +741,14 @@ fn end_node(b: &Board, end: &End, depth: u8) -> Option<Id> {
 pub fn connections(b: &Board) -> Report {
     let name = |end: &End| end_node(b, end, 0).and_then(|id| b.node(id)).map(node_name).unwrap_or_else(|| "—".into());
     let clash: BTreeSet<Id> = b.used_ports(None).into_values().filter(|v| v.len() > 1).flatten().collect();
+    // Colonne Famille seulement si un lien en a une (tableaux d'avant inchangés).
+    let with_family = b.edges.iter().any(|e| e.fiche.as_ref().is_some_and(|f| !f.get("famille").is_empty()));
     let mut rows: Vec<(Vec<String>, bool)> = b
         .edges
         .iter()
         .map(|e| {
             let f = e.fiche.clone().unwrap_or_default();
-            let row = vec![
+            let mut row = vec![
                 f.get("repere").to_string(),
                 e.quantity().to_string(),
                 name(&e.from),
@@ -752,6 +759,9 @@ pub fn connections(b: &Board) -> Report {
                 f.get("cable").to_string(),
                 f.get("longueur").to_string(),
             ];
+            if with_family {
+                row.insert(7, f.get("famille").to_string());
+            }
             (row, clash.contains(&e.id))
         })
         .collect();
@@ -762,9 +772,17 @@ pub fn connections(b: &Board) -> Report {
     Report {
         title: "Tableau des connexions",
         file_suffix: "connexions",
-        headers: vec!["Repère", "Qté", "De", "Port", "Vers", "Port", "Signal", "Câble", "Longueur"],
+        headers: if with_family {
+            vec!["Repère", "Qté", "De", "Port", "Vers", "Port", "Signal", "Famille", "Câble", "Longueur"]
+        } else {
+            vec!["Repère", "Qté", "De", "Port", "Vers", "Port", "Signal", "Câble", "Longueur"]
+        },
         rows: rows.into_iter().map(|(r, _)| r).collect(),
-        total: (cables as usize > b.edges.len()).then(|| vec![String::new(), cables.to_string(), "câbles".into(), String::new(), String::new(), String::new(), String::new(), String::new(), String::new()]),
+        total: (cables as usize > b.edges.len()).then(|| {
+            let mut t = vec![String::new(), cables.to_string(), "câbles".into()];
+            t.resize(if with_family { 10 } else { 9 }, String::new());
+            t
+        }),
         flagged,
         numeric: vec![1],
         note,

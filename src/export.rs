@@ -182,6 +182,29 @@ pub fn to_svg(board: &Board, selection: &[Id], opts: Options, layout: Layout) ->
             }
         }
     }
+    // Légende des familles de câbles présentes, sous le schéma : sans
+    // elle, les couleurs ne disent rien à qui n'a pas fait le schéma.
+    let mut families: Vec<(String, Color32)> = Vec::new();
+    for e in board.edges.iter().filter(|e| sc.edges.contains(&e.id)) {
+        let Some(f) = e.fiche.as_ref().and_then(|f| board.reglages.famille(f.get("famille"))) else { continue };
+        if !families.iter().any(|(n, _)| *n == f.nom) {
+            families.push((f.nom.clone(), c32(f.couleur)));
+        }
+    }
+    families.sort_by_key(|(n, _)| board.reglages.familles.iter().position(|f| f.nom == *n));
+    let legend_size = 13.0;
+    let legend: Vec<(String, Color32, f32)> = families
+        .into_iter()
+        .map(|(n, c)| {
+            let w = layout(label_job(&n, Color32::BLACK, legend_size)).size().x;
+            (n, c, w)
+        })
+        .collect();
+    let legend_at = pos2(bounds.min.x, bounds.max.y + 36.0);
+    if !legend.is_empty() {
+        let width: f32 = 70.0 + legend.iter().map(|(_, _, w)| 34.0 + w + 18.0).sum::<f32>();
+        bounds = bounds.union(Rect::from_min_size(legend_at - vec2(0.0, 12.0), vec2(width, 26.0)));
+    }
     let bounds = bounds.expand(Reglages::head_for(crate::reglages::EPAISSEURS[5]));
 
     // Page et cadrage.
@@ -222,11 +245,31 @@ pub fn to_svg(board: &Board, selection: &[Id], opts: Options, layout: Layout) ->
     for e in board.edges.iter().filter(|e| sc.edges.contains(&e.id)) {
         let Some(path) = routes.get(&e.id) else { continue };
         let w = board.reglages.width(e.epaisseur);
+        let fans = [crate::ports::fan(board, e, false), crate::ports::fan(board, e, true)];
+        let path = &crate::ports::trim_to_fan(path, fans[0].as_ref(), fans[1].as_ref());
         edge_svg(&mut s, path, c32(e.color), e.from.edge_id().is_some(), e.heads, e.dashed, w);
         let qty = e.quantity();
         let col = hex(c32(e.color));
-        for end in [e.from, e.to] {
-            if let Some((a, b)) = crate::ports::bracket(board, end) {
+        for (end, fan) in [e.from, e.to].into_iter().zip(&fans) {
+            if let Some(f) = fan {
+                if let Some((a, b)) = f.trunk {
+                    let _ = write!(s, r#"<path d="M{:.2},{:.2} L{:.2},{:.2}" stroke="{col}" stroke-width="{:.2}" stroke-linecap="round"/>"#, a.x, a.y, b.x, b.y, (w * 0.85).max(1.4));
+                }
+                for wire in &f.wires {
+                    let d: Vec<String> = wire.iter().enumerate().map(|(i, p)| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { " L" }, p.x, p.y)).collect();
+                    let _ = write!(s, r#"<path d="{}" fill="none" stroke="{col}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round"/>"#, d.concat(), (w * 0.7).max(1.2));
+                }
+                let _ = write!(s, r#"<circle cx="{:.2}" cy="{:.2}" r="{:.2}" fill="{col}"/>"#, f.junction.x, f.junction.y, (w * 0.9).max(2.0));
+                let tc = label_color(e.color);
+                for (at, k) in &f.numbers {
+                    let size = crate::ports::WIRE_NUMBER_SIZE;
+                    let g = layout(LayoutJob::simple_singleline(k.to_string(), FontId::new(size, crate::fonts::FontChoice::Inter.family(true, false)), tc));
+                    let r = Rect::from_center_size(*at, g.size());
+                    let bg = r.expand2(vec2(1.5, 0.0));
+                    let _ = write!(s, r##"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="2" fill="#ffffff"/>"##, bg.min.x, bg.min.y, bg.width(), bg.height());
+                    galley_svg(&mut s, &g, r.min, tc, &FontSpec { bold: true, ..FontSpec::label_sized(size) });
+                }
+            } else if let Some((a, b)) = crate::ports::bracket(board, end) {
                 let _ = write!(s, r#"<path d="M{:.2},{:.2} L{:.2},{:.2}" stroke="{col}" stroke-width="{:.2}" stroke-linecap="round"/>"#, a.x, a.y, b.x, b.y, w * 1.6);
             }
         }
@@ -276,11 +319,25 @@ pub fn to_svg(board: &Board, selection: &[Id], opts: Options, layout: Layout) ->
         let Some(path) = routes.get(&e.id) else { continue };
         let color = label_color(e.color);
         let g = layout(label_job(&label, color, board.reglages.label_size()));
-        let at = route::point_at(path, 0.5);
+        let at = route::point_at(&crate::ports::visible_path(board, e, path), e.label_at());
         let r = Rect::from_center_size(at, g.size());
         let bg = r.expand2(vec2(6.0, 2.0));
         let _ = write!(s, r##"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="3" fill="#ffffff"/>"##, bg.min.x, bg.min.y, bg.width(), bg.height());
         galley_svg(&mut s, &g, r.min, color, &FontSpec::label_sized(board.reglages.label_size()));
+    }
+    if !legend.is_empty() {
+        let gray = Color32::from_rgb(90, 94, 104);
+        let title = layout(label_job("Câbles :", gray, legend_size));
+        let mut x = legend_at.x;
+        galley_svg(&mut s, &title, pos2(x, legend_at.y - title.size().y / 2.0), gray, &FontSpec { bold: true, ..FontSpec::label_sized(legend_size) });
+        x += title.size().x + 14.0;
+        for (name, c, w) in &legend {
+            let _ = write!(s, r#"<path d="M{:.2},{:.2} L{:.2},{:.2}" stroke="{}" stroke-width="4" stroke-linecap="round"/>"#, x, legend_at.y, x + 24.0, legend_at.y, hex(*c));
+            x += 32.0;
+            let g = layout(label_job(name, Color32::BLACK, legend_size));
+            galley_svg(&mut s, &g, pos2(x, legend_at.y - g.size().y / 2.0), Color32::BLACK, &FontSpec::label_sized(legend_size));
+            x += w + 20.0;
+        }
     }
     s.push_str("</svg>");
     Ok(s)

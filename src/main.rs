@@ -2,6 +2,7 @@
 //! Les fichiers .board sont du JSON lisible, stockés où tu veux.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![recursion_limit = "256"]
 
 mod app;
 mod board;

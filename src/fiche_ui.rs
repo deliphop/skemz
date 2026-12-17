@@ -26,6 +26,14 @@ const FIELD_W: f32 = 290.0;
 
 /// Une ligne de la grille : libellé, saisie, case « sur le schéma », et
 /// l'erreur dessous. Renvoie la réponse de la saisie.
+/// Choix proposés dans une ligne : familles de câbles (nom, couleur) pour
+/// le champ Famille, câbles types pour le champ Câble.
+#[derive(Default)]
+struct Choices {
+    familles: Vec<(String, [u8; 4])>,
+    cables: Vec<String>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn field_row(
     ui: &mut egui::Ui,
@@ -35,11 +43,80 @@ fn field_row(
     hint: &str,
     err: Option<&str>,
     check: bool,
+    choices: &Choices,
 ) -> egui::Response {
     ui.label(d.label);
     let mut v = champs.get(d.key).cloned().unwrap_or_default();
-    let r = if d.sort == Sort::Notes {
+    let r = if d.sort == Sort::Famille {
+        // Une liste, pas une saisie : les familles viennent des Réglages.
+        let swatch = |ui: &mut egui::Ui, c: [u8; 4]| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(22.0, 10.0), egui::Sense::hover());
+            ui.painter().line_segment([r.left_center(), r.right_center()], egui::Stroke::new(4.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])));
+        };
+        let current = choices.familles.iter().find(|(n, _)| n.to_lowercase() == v.trim().to_lowercase()).cloned();
+        let mut picked: Option<String> = None;
+        let r = ui
+            .allocate_ui_with_layout(egui::vec2(FIELD_W, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if let Some((_, c)) = &current {
+                    swatch(ui, *c);
+                }
+                egui::ComboBox::from_id_salt(("famille", d.key))
+                    .width(FIELD_W - 34.0)
+                    .selected_text(if v.trim().is_empty() { "Aucune".to_string() } else { v.clone() })
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(v.trim().is_empty(), "Aucune").clicked() {
+                            picked = Some(String::new());
+                        }
+                        for (n, c) in &choices.familles {
+                            let r = ui.horizontal(|ui| {
+                                swatch(ui, *c);
+                                ui.selectable_label(current.as_ref().is_some_and(|(m, _)| m == n), n)
+                            });
+                            if r.inner.clicked() {
+                                picked = Some(n.clone());
+                            }
+                        }
+                    })
+                    .response
+            })
+            .inner;
+        if let Some(p) = picked {
+            v = p;
+            let mut r = r.clone();
+            r.mark_changed();
+            if v.is_empty() {
+                champs.remove(d.key);
+            } else {
+                champs.insert(d.key.to_string(), v.clone());
+            }
+        }
+        r
+    } else if d.sort == Sort::Notes {
         ui.add_sized([FIELD_W, 48.0], TextEdit::multiline(&mut v).hint_text(hint))
+    } else if d.key == "cable" && !choices.cables.is_empty() {
+        // Saisie libre, plus les câbles types de la famille.
+        let mut picked = None;
+        let r = ui
+            .allocate_ui_with_layout(egui::vec2(FIELD_W, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let r = ui.add_sized([FIELD_W - 58.0, 22.0], TextEdit::singleline(&mut v).hint_text(hint));
+                ui.menu_button("Liste", |ui| {
+                    for c in &choices.cables {
+                        if ui.button(c).clicked() {
+                            picked = Some(c.clone());
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Câbles types de cette famille (modifiables dans Réglages)");
+                r
+            })
+            .inner;
+        if let Some(c) = picked {
+            v = c;
+            champs.insert(d.key.to_string(), v.clone());
+        }
+        r
     } else {
         ui.add_sized([FIELD_W, 22.0], TextEdit::singleline(&mut v).hint_text(hint))
     };
@@ -111,6 +188,8 @@ impl SkemzApp {
 
     pub(super) fn fiche_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut ed) = self.fiche_edit.take() else { return };
+        // Échap ferme d'abord un menu ouvert (famille, câbles types), pas la fiche.
+        let popup_open = egui::Popup::is_any_open(ctx);
         // Objet disparu (annulation, rechargement) : on ferme.
         let exists = match ed.target {
             FicheTarget::Node(id) => self.board.node(id).is_some(),
@@ -141,10 +220,27 @@ impl SkemzApp {
             }
             FicheTarget::Edge(_) => title,
         };
-        let errors: Vec<Option<&'static str>> = defs.iter().map(|d| fiche::check(d.sort, ed.draft.get(d.key))).collect();
+        let mut errors: Vec<Option<String>> = defs.iter().map(|d| fiche::check(d.sort, ed.draft.get(d.key)).map(str::to_string)).collect();
+        // Lien de plusieurs câbles : les connecteurs tapés (« 1-4, 7 ») doivent
+        // exister et être aussi nombreux que les câbles.
+        if let FicheTarget::Edge(eid) = ed.target
+            && let Some(e) = self.board.edge(eid)
+        {
+            let qty = ed.draft.get("quantite").parse::<u16>().unwrap_or(1).clamp(1, 999);
+            for (i, d) in defs.iter().enumerate() {
+                let end = match d.key {
+                    "port_depart" => e.from,
+                    "port_arrivee" => e.to,
+                    _ => continue,
+                };
+                if let Err(msg) = self.board.check_port_list(end, ed.draft.get(d.key), qty) {
+                    errors[i] = Some(msg);
+                }
+            }
+        }
         let card_errors: Vec<Vec<Option<&'static str>>> =
             ed.draft.cartes.iter().map(|c| CARD_FIELDS.iter().map(|d| fiche::check(d.sort, c.get(d.key))).collect()).collect();
-        let has_errors = errors.iter().chain(card_errors.iter().flatten()).any(Option::is_some);
+        let has_errors = errors.iter().any(Option::is_some) || card_errors.iter().flatten().any(Option::is_some);
         let card_remarks = match ed.target {
             FicheTarget::Node(id) => fiche::card_remarks(&self.board, id, &ed.draft),
             FicheTarget::Edge(_) => Vec::new(),
@@ -217,6 +313,9 @@ impl SkemzApp {
             let max_h = (ctx.content_rect().height() - 150.0 - used).max(160.0);
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             let mut first = true;
+            // Familles de câbles du schéma, et les câbles types de celle choisie.
+            let familles: Vec<(String, [u8; 4])> = self.board.reglages.familles.iter().map(|f| (f.nom.clone(), f.couleur)).collect();
+            let cables: Vec<String> = self.board.reglages.famille(ed.draft.get("famille")).map(|f| f.cables.clone()).unwrap_or_default();
             let mut grid = |ui: &mut egui::Ui, name: &str, range: std::ops::Range<usize>, ed: &mut FicheEdit, header: bool| {
                 egui::Grid::new(name).num_columns(3).min_col_width(90.0).spacing([10.0, 5.0]).show(ui, |ui| {
                     if header {
@@ -238,13 +337,17 @@ impl SkemzApp {
                     for i in range {
                         let d = &defs[i];
                         let auto = match (ed.target, d.key) {
-                            (FicheTarget::Edge(id), "port_depart") => self.board.edge(id).and_then(|e| e.from.port_label()),
-                            (FicheTarget::Edge(id), "port_arrivee") => self.board.edge(id).and_then(|e| e.to.port_label()),
+                            (FicheTarget::Edge(id), "port_depart") => self.board.edge(id).and_then(|e| e.port_label_at(false).map(|l| if e.quantity() > 1 { format!("{l} ; ou n° choisis : 1-4, 7…") } else { l })),
+                            (FicheTarget::Edge(id), "port_arrivee") => self.board.edge(id).and_then(|e| e.port_label_at(true).map(|l| if e.quantity() > 1 { format!("{l} ; ou n° choisis : 1-4, 7…") } else { l })),
                             (FicheTarget::Node(_), "ports_reseau") if net_ports_auto > 0 => Some(format!("{net_ports_auto} (un par carte réseau)")),
                             _ => None,
                         };
                         let hint = if d.key == "nom" { default_name.as_str() } else { auto.as_deref().unwrap_or(d.hint) };
-                        let r = field_row(ui, d, &mut ed.draft.champs, &mut ed.draft.afficher, hint, errors[i], true);
+                        let choices = Choices {
+                            familles: if d.sort == Sort::Famille { familles.clone() } else { Vec::new() },
+                            cables: if d.key == "cable" { cables.clone() } else { Vec::new() },
+                        };
+                        let r = field_row(ui, d, &mut ed.draft.champs, &mut ed.draft.afficher, hint, errors[i].as_deref(), d.sort != Sort::Famille, &choices);
                         if ed.focus && first {
                             r.request_focus();
                             ed.focus = false;
@@ -272,7 +375,7 @@ impl SkemzApp {
                             let c = &mut ed.draft.cartes[k];
                             // Le nom de la carte n'a pas sa case : il préfixe la ligne affichée.
                             for (j, d) in CARD_FIELDS.iter().enumerate() {
-                                field_row(ui, d, &mut c.champs, &mut c.afficher, d.hint, errs[j], d.key != "nom");
+                                field_row(ui, d, &mut c.champs, &mut c.afficher, d.hint, errs[j], d.key != "nom", &Choices::default());
                             }
                         });
                         for (_, r) in card_remarks.iter().filter(|(i, _)| *i == k) {
@@ -317,7 +420,7 @@ impl SkemzApp {
                     ui.label(egui::RichText::new("Corriger les champs en rouge").small().color(text::ERROR_RED));
                 }
             });
-            if ui.input(|i| i.key_pressed(Key::Escape)) {
+            if !popup_open && ui.input(|i| i.key_pressed(Key::Escape)) {
                 cancel = true;
             }
             if !has_errors && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Enter)) {
@@ -361,13 +464,32 @@ impl SkemzApp {
                 let attached: Vec<Id> = self.board.edges.iter().filter(|e| e.from.node_id() == Some(id) || e.to.node_id() == Some(id)).map(|e| e.id).collect();
                 for e in attached {
                     self.board.sync_bus(e);
-                    self.board.auto_ports(e);
+                    self.board.reseat_ports(e);
                 }
             }
             FicheTarget::Edge(id) => {
+                let old = self.board.edge(id).and_then(|e| e.fiche.as_ref()).map(|o| o.get("famille").to_string()).unwrap_or_default();
+                let new = f.get("famille").to_string();
+                let color = self.board.reglages.famille(&new).map(|fa| fa.couleur);
                 if let Some(e) = self.board.edge_mut(id) {
                     e.label = ed.label.trim().to_string();
                     e.fiche = (f != Fiche::default()).then_some(f);
+                    // Nouvelle famille : sa couleur (une couleur choisie à la
+                    // main ensuite l'emporte).
+                    if new != old
+                        && let Some(c) = color
+                    {
+                        e.color = c;
+                    }
+                }
+                if new != old {
+                    // Le lien suivant sera de la même famille.
+                    self.new_family = Some(new);
+                }
+                self.board.sync_bus(id);
+                // Connecteurs tapés un par un (vérifiés dans la fenêtre).
+                if let Err(e) = self.board.apply_port_lists(id) {
+                    self.status = e;
                 }
                 self.board.sync_bus(id);
             }

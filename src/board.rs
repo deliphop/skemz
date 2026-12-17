@@ -18,7 +18,7 @@ pub type Id = u64;
 /// Une version plus ancienne de l'app refuse ces fichiers avec un message
 /// clair au lieu d'une erreur obscure — ou, pour le 4, au lieu de perdre
 /// les adresses IP sans rien dire (la 0.14 ignorerait les cartes).
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
@@ -440,7 +440,45 @@ pub enum Heads {
 }
 
 impl Edge {
+    /// Connecteurs choisis un par un à un bout (vide : à la suite).
+    pub fn port_list(&self, to: bool) -> &[u16] {
+        if to { &self.ports_arrivee } else { &self.ports_depart }
+    }
+
+    /// Nom des connecteurs d'un bout : « IN 1-4, 7, 9-13 », « OUT 3 ».
+    pub fn port_label_at(&self, to: bool) -> Option<String> {
+        let end = if to { self.to } else { self.from };
+        let list = self.port_list(to);
+        if list.is_empty() {
+            return end.port_label();
+        }
+        let side = end.port_side()?;
+        Some(format!("{} {}", side.name(), compress_ports(list)))
+    }
+
+    /// Connecteurs occupés par un bout accroché à des connecteurs.
+    pub fn ports_at(&self, to: bool) -> Vec<u16> {
+        let list = self.port_list(to);
+        if !list.is_empty() {
+            return list.to_vec();
+        }
+        match if to { self.to } else { self.from } {
+            End::Port { index, span, .. } => (index..index.saturating_add(span.max(1))).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Nombre de câbles que représente ce lien (au moins 1).
+    /// Place de l'étiquette le long du tracé.
+    pub fn label_at(&self) -> f32 {
+        self.label_t.unwrap_or(0.5).clamp(0.02, 0.98)
+    }
+
+    /// Fils numérotés (en peigne aux deux bouts).
+    pub fn numbered(&self) -> bool {
+        self.numeroter && self.quantity() > 1
+    }
+
     pub fn quantity(&self) -> u16 {
         self.fiche.as_ref().and_then(|f| f.get("quantite").parse::<u16>().ok()).unwrap_or(1).clamp(1, 999)
     }
@@ -460,6 +498,54 @@ pub fn port_anchor(r: Rect, side: PortSide, index: u16, span: u16, count: u16) -
     let a = port_point(r, side, index, count);
     let b = port_point(r, side, index + span.max(1) - 1, count);
     pos2((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+}
+
+/// n° 0 à 3, 6, 8 à 12 → « 1-4, 7, 9-13 ».
+pub fn compress_ports(list: &[u16]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        let mut j = i;
+        while j + 1 < list.len() && list[j + 1] == list[j] + 1 {
+            j += 1;
+        }
+        parts.push(if i == j { format!("{}", list[i] + 1) } else { format!("{}-{}", list[i] + 1, list[j] + 1) });
+        i = j + 1;
+    }
+    parts.join(", ")
+}
+
+/// « 1-4, 7, 9-13 » → n° 0 à 3, 6, 8 à 12, dans l'ordre. `None` : ce
+/// n'est pas une liste de numéros (texte libre).
+pub fn parse_port_list(text: &str) -> Result<Option<Vec<u16>>, String> {
+    let t = text.trim();
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ';' | '-' | '–' | ' ')) || !t.chars().any(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let mut out: Vec<u16> = Vec::new();
+    for part in t.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+        let nums: Vec<&str> = part.split(['-', '–']).map(str::trim).collect();
+        let n = |s: &str| s.parse::<u16>().ok().filter(|v| *v >= 1).ok_or_else(|| format!("« {part} » : numéros à partir de 1"));
+        let (a, b) = match nums.as_slice() {
+            [a] if !a.contains(' ') => (n(a)?, n(a)?),
+            [a, b] => (n(a)?, n(b)?),
+            _ => return Err(format!("« {part} » : écrire par exemple 1-4, 7, 9-13")),
+        };
+        if b < a {
+            return Err(format!("« {part} » : du plus petit au plus grand"));
+        }
+        if b - a > 998 {
+            return Err(format!("« {part} » : trop de connecteurs"));
+        }
+        for k in a..=b {
+            if out.contains(&(k - 1)) {
+                return Err(format!("{k} est en double"));
+            }
+            out.push(k - 1);
+        }
+    }
+    out.sort_unstable();
+    Ok(Some(out))
 }
 
 /// Espace minimal par connecteur (unités du tableau).
@@ -515,6 +601,21 @@ pub struct Edge {
     /// Cran d'épaisseur (`reglages::EPAISSEURS`) ; absent : celui du schéma.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epaisseur: Option<u8>,
+    /// Plusieurs câbles sur des connecteurs qui ne se suivent pas (n° à
+    /// partir de 0), au départ et à l'arrivée ; vide : `index`..`span` de
+    /// suite. Dessinés en éventail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports_depart: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports_arrivee: Vec<u16>,
+    /// Plusieurs câbles : numéro de chaque fil (paire) dessiné aux deux
+    /// bouts, en peigne. Ignoré par les versions d'avant la 0.18.1.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub numeroter: bool,
+    /// Place de l'étiquette le long du tracé (0 = départ, 1 = arrivée) ;
+    /// absent : au milieu. Ignoré par les versions d'avant la 0.18.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_t: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -573,6 +674,66 @@ impl Board {
         id
     }
 
+    /// Change l'apparence d'un objet en image (`key` dans les images du
+    /// schéma, `natural` sa taille naturelle) sans toucher à son numéro, ses
+    /// liens, sa fiche ni ses connecteurs. Même centre, même hauteur que ce
+    /// qu'on voyait ; la largeur suit les proportions de la nouvelle image.
+    /// Le texte d'une forme devient le nom de sa fiche.
+    pub fn replace_with_image(&mut self, id: Id, key: String, natural: Vec2) -> bool {
+        let Some(n) = self.node_mut(id) else { return false };
+        let seen = if n.kind == Kind::Image { n.image_rect() } else { n.rect };
+        let ratio = if natural.y > 0.0 { natural.x / natural.y } else { 1.0 };
+        // Même hauteur, sauf si l'image deviendrait démesurée en largeur :
+        // tout est alors réduit, sans déformation.
+        let mut h = seen.height().clamp(40.0, 600.0);
+        if h * ratio > 900.0 {
+            h = 900.0 / ratio;
+        }
+        let w = h * ratio;
+        let was_shape = n.kind != Kind::Image;
+        let label = if was_shape { n.text.trim().to_string() } else { String::new() };
+        n.kind = Kind::Image;
+        n.image = Some(key);
+        n.aspect = None;
+        n.table = None;
+        n.color = [255, 255, 255, 255];
+        n.rect = Rect::from_center_size(seen.center(), vec2(w, h));
+        // Le texte d'une forme ne s'affiche pas dans une image : il passe
+        // dessous, comme nom de l'objet.
+        if was_shape && (!label.is_empty() || n.fiche.as_ref().is_some_and(|f| !f.get("nom").is_empty())) {
+            let f = n.fiche.get_or_insert_with(Default::default);
+            if f.get("nom").is_empty() {
+                f.set("nom", &label);
+            }
+            f.show("nom", true);
+        }
+        n.fit_ports();
+        self.gc_assets();
+        true
+    }
+
+    /// Une image redevient une forme (rectangle), titrée du nom de sa fiche.
+    pub fn replace_with_shape(&mut self, id: Id, color: [u8; 4]) -> bool {
+        let Some(n) = self.node_mut(id) else { return false };
+        let seen = n.image_rect();
+        n.kind = Kind::Rect;
+        n.image = None;
+        n.aspect = None;
+        n.color = color;
+        n.rect = Rect::from_center_size(seen.center(), vec2(seen.width().max(160.0), seen.height().max(80.0)));
+        // Le nom passe dans la forme : on ne le répète pas dessous.
+        let name = n.fiche.as_ref().map(|f| f.name()).unwrap_or_default();
+        if n.text.trim().is_empty() || n.text.trim() == name.trim() {
+            n.text = name;
+            if let Some(f) = n.fiche.as_mut() {
+                f.show("nom", false);
+            }
+        }
+        n.fit_ports();
+        self.gc_assets();
+        true
+    }
+
     /// Retire les images que plus aucune forme n'utilise.
     pub fn gc_assets(&mut self) {
         let used: std::collections::HashSet<&String> = self.nodes.iter().filter_map(|n| n.image.as_ref()).collect();
@@ -585,6 +746,12 @@ impl Board {
     /// Le fichier a-t-il besoin du format 2 (images, texte mis en forme) ?
     /// Cartes réseau ou liens sur un port réseau : illisibles sans perte
     /// avant la 0.15.
+    /// Câbles sur des connecteurs qui ne se suivent pas (0.18) : une
+    /// version plus ancienne les dessinerait à la suite, donc faux.
+    fn needs_v5(&self) -> bool {
+        self.edges.iter().any(|e| !e.ports_depart.is_empty() || !e.ports_arrivee.is_empty())
+    }
+
     fn needs_v4(&self) -> bool {
         self.nodes.iter().any(|n| n.fiche.as_ref().is_some_and(|f| !f.cartes.is_empty()))
             || self.edges.iter().any(|e| [e.from, e.to].iter().any(|x| x.port_side() == Some(PortSide::Net)))
@@ -608,7 +775,7 @@ impl Board {
 
     pub fn add_edge(&mut self, from: End, to: End, color: [u8; 4], style: EdgeStyle) -> Id {
         let id = self.alloc_id();
-        self.edges.push(Edge { id, from, to, color, style, points: Vec::new(), label: String::new(), fiche: None, heads: Heads::End, dashed: false, epaisseur: None });
+        self.edges.push(Edge { id, from, to, color, style, points: Vec::new(), label: String::new(), fiche: None, heads: Heads::End, dashed: false, epaisseur: None, ports_depart: Vec::new(), ports_arrivee: Vec::new(), numeroter: false, label_t: None });
         id
     }
 
@@ -620,7 +787,9 @@ impl Board {
             return false;
         }
         std::mem::swap(&mut e.from, &mut e.to);
+        std::mem::swap(&mut e.ports_depart, &mut e.ports_arrivee);
         e.points.reverse();
+        e.label_t = e.label_t.map(|t| 1.0 - t);
         if let Some(f) = e.fiche.as_mut() {
             let (a, b) = (f.get("port_depart").to_string(), f.get("port_arrivee").to_string());
             f.set("port_depart", &b);
@@ -719,10 +888,78 @@ impl Board {
             other => other,
         };
         let (from, to) = (fix(self, e.from), fix(self, e.to));
+        // Connecteurs choisis un par un : gardés s'ils existent encore et
+        // si leur nombre est celui des câbles, sinon retour « à la suite ».
+        let keep = |b: &Board, end: End, list: &[u16]| -> bool {
+            let End::Port { id, out, net, .. } = end else { return false };
+            let count = b.port_counts(id).count(PortSide::of(out, net));
+            list.len() == qty as usize && list.iter().all(|k| *k < count)
+        };
+        let (kf, kt) = (keep(self, from, &e.ports_depart), keep(self, to, &e.ports_arrivee));
+        // La plage couvre du premier au dernier connecteur choisi : le lien
+        // arrive en son milieu, l'éventail s'ouvre de là.
+        let cover = |end: End, list: &[u16], kept: bool| match end {
+            End::Port { id, out, net, .. } if kept => End::Port { id, out, net, index: list[0], span: list[list.len() - 1] - list[0] + 1 },
+            other => other,
+        };
+        let (from, to) = (cover(from, &e.ports_depart, kf), cover(to, &e.ports_arrivee, kt));
         if let Some(e) = self.edge_mut(edge) {
             e.from = from;
             e.to = to;
+            if !kf {
+                e.ports_depart.clear();
+            }
+            if !kt {
+                e.ports_arrivee.clear();
+            }
         }
+    }
+
+    /// Lit les connecteurs tapés dans la fiche d'un lien de plusieurs
+    /// câbles (« 1-4, 7, 9-13 ») et les applique. Un texte qui n'est pas une
+    /// liste de numéros (« SDI OUT 1 ») reste un simple texte.
+    pub fn apply_port_lists(&mut self, edge: Id) -> Result<(), String> {
+        for to in [false, true] {
+            let Some(e) = self.edge(edge) else { return Ok(()) };
+            let key = if to { "port_arrivee" } else { "port_depart" };
+            let text = e.fiche.as_ref().map(|f| f.get(key).to_string()).unwrap_or_default();
+            let end = if to { e.to } else { e.from };
+            let list = self.check_port_list(end, &text, e.quantity())?;
+            let Some(e) = self.edge_mut(edge) else { return Ok(()) };
+            let slot = if to { &mut e.ports_arrivee } else { &mut e.ports_depart };
+            slot.clear();
+            if let Some(list) = list {
+                let (lo, hi) = (*list.first().expect("non vide"), *list.last().expect("non vide"));
+                let contiguous = (hi - lo) as usize + 1 == list.len();
+                let target = if to { &mut e.to } else { &mut e.from };
+                if let End::Port { index, span, .. } = target {
+                    *index = lo;
+                    *span = hi - lo + 1;
+                }
+                if !contiguous {
+                    let slot = if to { &mut e.ports_arrivee } else { &mut e.ports_depart };
+                    *slot = list;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Connecteurs tapés pour un bout : `None` si le texte n'est pas une
+    /// liste de numéros ou si le bout n'est pas sur des connecteurs ; une
+    /// erreur si la liste ne colle pas (nombre de câbles, n° inexistant).
+    pub fn check_port_list(&self, end: End, text: &str, qty: u16) -> Result<Option<Vec<u16>>, String> {
+        let Some(list) = parse_port_list(text)? else { return Ok(None) };
+        let End::Port { id, out, net, .. } = end else { return Ok(None) };
+        let side = PortSide::of(out, net);
+        let count = self.port_counts(id).count(side);
+        if let Some(k) = list.iter().find(|k| **k >= count) {
+            return Err(format!("{} {} n'existe pas ({count} sur cet objet)", side.name(), k + 1));
+        }
+        if list.len() != qty as usize {
+            return Err(format!("{} connecteur(s) pour {qty} câble(s)", list.len()));
+        }
+        Ok(Some(list))
     }
 
     /// Accroche aux connecteurs libres les bouts d'un lien posés sur un
@@ -768,6 +1005,28 @@ impl Board {
         }
     }
 
+    /// Après un changement de fiche : les liens déjà là suivent les
+    /// entrées et sorties, mais un lien qui n'était pas sur une prise réseau
+    /// n'en devient jamais une tout seul. Donner une IP à deux appareils déjà
+    /// reliés en SDI ne fait pas passer le câble SDI sur le réseau. Pour
+    /// mettre un lien existant sur le réseau : lâcher son bout sur la prise.
+    pub fn reseat_ports(&mut self, edge: Id) {
+        let Some(e) = self.edge(edge) else { return };
+        let (from, to) = (e.from, e.to);
+        let was_net = [from, to].iter().any(|x| x.port_side() == Some(PortSide::Net));
+        self.auto_ports(edge);
+        if was_net {
+            return;
+        }
+        let Some(e) = self.edge(edge) else { return };
+        let undo = |old: End, new: End| if new.port_side() == Some(PortSide::Net) { old } else { new };
+        let (nf, nt) = (undo(from, e.from), undo(to, e.to));
+        if let Some(e) = self.edge_mut(edge) {
+            e.from = nf;
+            e.to = nt;
+        }
+    }
+
     /// Lien de réseau : branché sur un port réseau, et sur aucun autre
     /// genre de connecteur. Il n'a pas de sens : pas de pointe par défaut.
     pub fn is_network_link(&self, edge: Id) -> bool {
@@ -780,9 +1039,9 @@ impl Board {
     pub fn used_ports(&self, except: Option<Id>) -> UsedPorts {
         let mut m: UsedPorts = std::collections::HashMap::new();
         for e in self.edges.iter().filter(|e| Some(e.id) != except) {
-            for end in [e.from, e.to] {
-                if let End::Port { id, out, net, index, span } = end {
-                    for k in index..index.saturating_add(span.max(1)) {
+            for (to, end) in [(false, e.from), (true, e.to)] {
+                if let End::Port { id, out, net, .. } = end {
+                    for k in e.ports_at(to) {
                         m.entry((id, PortSide::of(out, net), k)).or_default().push(e.id);
                     }
                 }
@@ -1008,7 +1267,9 @@ impl Board {
         let mut b = self.clone();
         b.gc_assets();
         // Format 1 tant que possible : l'ancienne version de l'app peut encore l'ouvrir.
-        b.version = if b.needs_v4() {
+        b.version = if b.needs_v5() {
+            5
+        } else if b.needs_v4() {
             4
         } else if b.needs_v3() {
             3
@@ -1545,6 +1806,131 @@ mod tests {
         b.node_mut(m).unwrap().fiche.as_mut().unwrap().set("sorties", "");
         b.sync_bus(e);
         assert_eq!(b.edge(e).unwrap().from, End::Node(m));
+    }
+
+    #[test]
+    fn multicore_on_chosen_inputs() {
+        assert_eq!(parse_port_list("1-4, 7, 9-13"), Ok(Some(vec![0, 1, 2, 3, 6, 8, 9, 10, 11, 12])));
+        assert_eq!(parse_port_list("SDI OUT 1"), Ok(None), "texte libre");
+        assert_eq!(parse_port_list(""), Ok(None));
+        assert!(parse_port_list("3-1").is_err() && parse_port_list("0").is_err() && parse_port_list("2, 2").is_err());
+        assert_eq!(compress_ports(&[0, 1, 2, 3, 6, 8, 9, 10, 11, 12]), "1-4, 7, 9-13");
+
+        let mut b = Board::default();
+        let patch = b.add_node(Kind::Rect, Rect::from_min_size(pos2(0., 0.), vec2(100., 300.)), [0; 4]);
+        let con = b.add_node(Kind::Rect, Rect::from_min_size(pos2(500., 0.), vec2(100., 300.)), [0; 4]);
+        for (id, k) in [(patch, "sorties"), (con, "entrees")] {
+            let mut f = crate::fiche::Fiche::default();
+            f.set(k, "16");
+            b.node_mut(id).unwrap().fiche = Some(f);
+            b.node_mut(id).unwrap().fit_ports();
+        }
+        let e = b.add_edge(End::Node(patch), End::Node(con), [0; 4], EdgeStyle::Elbow);
+        let mut f = crate::fiche::Fiche::default();
+        f.set("quantite", "10");
+        b.edge_mut(e).unwrap().fiche = Some(f);
+        b.auto_ports(e);
+        assert_eq!(b.edge(e).unwrap().to.port_label().as_deref(), Some("IN 1-10"));
+        // Trop ou pas assez de connecteurs, ou un n° qui n'existe pas : refusé.
+        let to = b.edge(e).unwrap().to;
+        assert!(b.check_port_list(to, "1-4", 10).is_err());
+        assert!(b.check_port_list(to, "1-4, 7, 9-12, 17", 10).is_err());
+        assert_eq!(b.check_port_list(End::Node(con), "1-4", 10), Ok(None), "pas sur des connecteurs : texte");
+        b.edge_mut(e).unwrap().fiche.as_mut().unwrap().set("port_arrivee", "1-4, 7, 9-13");
+        b.apply_port_lists(e).unwrap();
+        b.sync_bus(e);
+        let edge = b.edge(e).unwrap();
+        assert_eq!(edge.ports_arrivee, vec![0, 1, 2, 3, 6, 8, 9, 10, 11, 12]);
+        assert_eq!(edge.port_label_at(true).as_deref(), Some("IN 1-4, 7, 9-13"));
+        assert!(matches!(edge.to, End::Port { index: 0, span: 13, .. }), "le lien arrive au milieu de 1 à 13");
+        assert_eq!(edge.port_label_at(false).as_deref(), Some("OUT 1-10"), "le départ reste à la suite");
+        // Les entrées 5, 6 et 8 restent libres ; la 7 est prise.
+        let used = b.used_ports(None);
+        assert!(!used.contains_key(&(con, PortSide::In, 4)) && used.contains_key(&(con, PortSide::In, 6)));
+        // Lien coudé : peigne, un départ droit par fil, tronc écarté de l'objet.
+        let comb = crate::ports::fan(&b, edge, true).unwrap();
+        assert_eq!(comb.wires.len(), 10);
+        let (ta, tb) = comb.trunk.unwrap();
+        assert!((ta.x - tb.x).abs() < 0.01 && ta.x <= 500.0 - crate::ports::COMB_DEPTH + 0.5, "tronc vertical, à distance du bord");
+        assert!(comb.wires.iter().all(|w| (w[0].y - w[1].y).abs() < 0.01), "départs horizontaux");
+        assert!(comb.numbers.is_empty() && crate::ports::fan(&b, edge, false).is_none(), "sans numéros : départ en barre");
+        // Le tracé ne revient pas en arrière : il s'arrête au tronc.
+        let path = vec![pos2(100., 150.), pos2(480., 150.), pos2(480., comb.anchor.y), comb.anchor];
+        let cut = crate::ports::trim_to_fan(&path, None, Some(&comb));
+        assert!(cut.windows(2).all(|w| w[1].x >= w[0].x - 0.01), "toujours vers la droite : {cut:?}");
+        // Fils numérotés : peigne aux deux bouts, 1 à 10.
+        b.edge_mut(e).unwrap().numeroter = true;
+        let edge = b.edge(e).unwrap();
+        let from = crate::ports::fan(&b, edge, false).unwrap();
+        let to = crate::ports::fan(&b, edge, true).unwrap();
+        assert_eq!(from.numbers.iter().map(|n| n.1).collect::<Vec<_>>(), (1..=10).collect::<Vec<_>>());
+        assert_eq!(to.numbers.len(), 10);
+        assert!((to.numbers[4].0.y - to.wires[4][1].y).abs() < 0.01, "le fil 5 va à l'IN 7");
+        // Lien droit : éventail qui s'ouvre loin, départs droits.
+        b.edge_mut(e).unwrap().style = EdgeStyle::Straight;
+        let f = crate::ports::fan(&b, b.edge(e).unwrap(), true).unwrap();
+        assert!(f.trunk.is_none() && 500.0 - f.junction.x >= 30.0 && f.wires.iter().all(|w| w.len() == 3));
+        b.edge_mut(e).unwrap().style = EdgeStyle::Elbow;
+        b.edge_mut(e).unwrap().numeroter = false;
+        assert!(b.to_json().contains("\"version\": 5"), "format 5 : une 0.17 le refuse");
+        // Un câble de moins : retour « à la suite ».
+        b.edge_mut(e).unwrap().fiche.as_mut().unwrap().set("quantite", "9");
+        b.sync_bus(e);
+        assert!(b.edge(e).unwrap().ports_arrivee.is_empty());
+        assert!(!b.to_json().contains("\"version\": 5"));
+    }
+
+    #[test]
+    fn label_position_survives_and_reverses() {
+        let mut b = Board::default();
+        let a = b.add_node(Kind::Rect, Rect::from_min_size(pos2(0., 0.), vec2(100., 60.)), [0; 4]);
+        let c = b.add_node(Kind::Rect, Rect::from_min_size(pos2(400., 0.), vec2(100., 60.)), [0; 4]);
+        let e = b.add_edge(End::Node(a), End::Node(c), [0; 4], EdgeStyle::Elbow);
+        assert_eq!(b.edge(e).unwrap().label_at(), 0.5);
+        let json = b.to_json();
+        assert!(!json.contains("label_t") && !json.contains("numeroter"), "rien d'écrit par défaut");
+        b.edge_mut(e).unwrap().label_t = Some(0.2);
+        b.edge_mut(e).unwrap().numeroter = true;
+        let back = Board::from_json(&b.to_json()).unwrap();
+        assert_eq!(back.edge(e).unwrap().label_t, Some(0.2));
+        assert!(back.edge(e).unwrap().numeroter);
+        assert!(!b.to_json().contains("\"version\": 5"), "pas de nouveau format : une 0.18.0 l'ouvre");
+        b.reverse_edge(e);
+        assert!((b.edge(e).unwrap().label_at() - 0.8).abs() < 1e-4, "l'étiquette reste au même endroit");
+    }
+
+    #[test]
+    fn replace_look_keeps_links_and_fiche() {
+        let mut b = Board::default();
+        let con = b.add_node(Kind::Rect, Rect::from_min_size(pos2(0., 0.), vec2(200., 300.)), [9; 4]);
+        b.node_mut(con).unwrap().text = "Console son".into();
+        let patch = b.add_node(Kind::Rect, Rect::from_min_size(pos2(-400., 0.), vec2(100., 60.)), [0; 4]);
+        let mut f = crate::fiche::Fiche::default();
+        f.set("entrees", "12");
+        f.set("prix", "24000");
+        b.node_mut(con).unwrap().fiche = Some(f);
+        let e = b.add_edge(End::Node(patch), End::Node(con), [0; 4], EdgeStyle::Elbow);
+        b.auto_ports(e);
+        let to = b.edge(e).unwrap().to;
+        assert_eq!(to.port_label().as_deref(), Some("IN 1"));
+        let center = b.node(con).unwrap().rect.center();
+        // Forme → image (plus large que haute).
+        assert!(b.replace_with_image(con, "img".into(), vec2(400., 100.)));
+        let n = b.node(con).unwrap();
+        assert_eq!(n.kind, Kind::Image);
+        assert_eq!(n.rect.center(), center, "à la même place");
+        assert_eq!(b.edge(e).unwrap().to, to, "le lien reste sur son entrée");
+        let fi = n.fiche.as_ref().unwrap();
+        assert_eq!((fi.get("nom"), fi.get("prix")), ("Console son", "24000"), "le texte devient le nom ; la fiche reste");
+        assert!(n.rect.height() >= 12.0 * PORT_PITCH, "les 12 entrées y tiennent");
+        let ir = n.image_rect();
+        assert!((ir.width() / ir.height() - 4.0).abs() < 0.01, "sans déformation");
+        // Image → rectangle.
+        assert!(b.replace_with_shape(con, [1; 4]));
+        let n = b.node(con).unwrap();
+        assert_eq!((n.kind, n.image.as_deref(), n.text.as_str()), (Kind::Rect, None, "Console son"));
+        assert!(!n.fiche.as_ref().unwrap().shows("nom"), "le nom n'est pas répété sous la forme");
+        assert_eq!(b.edge(e).unwrap().to, to);
     }
 
     #[test]
