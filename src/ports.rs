@@ -40,6 +40,10 @@ pub const PIN_R: f32 = 2.6;
 
 /// Les connecteurs d'un objet. `used` : voir `Board::used_ports`.
 pub fn pins(n: &Node, used: &UsedPorts) -> Vec<Pin> {
+    // Les lignes d'un nœud de passage ne se dessinent pas une à une.
+    if n.kind.is_passage() {
+        return Vec::new();
+    }
     let p = n.port_counts();
     let mut v = Vec::with_capacity(p.total() as usize);
     for side in [PortSide::In, PortSide::Out, PortSide::Net] {
@@ -103,7 +107,7 @@ pub fn bracket(b: &Board, end: End) -> Option<(Pos2, Pos2)> {
     if span < 2 {
         return None;
     }
-    let n = b.node(id)?;
+    let n = b.node(id).filter(|n| !n.kind.is_passage())?;
     let side = PortSide::of(out, net);
     let count = n.port_counts().count(side);
     let first = port_point(n.rect, side, index, count);
@@ -150,7 +154,7 @@ pub fn fan(b: &Board, e: &crate::board::Edge, to: bool) -> Option<Fan> {
     if list.is_empty() && span < 2 {
         return None;
     }
-    let n = b.node(id)?;
+    let n = b.node(id).filter(|n| !n.kind.is_passage())?;
     let side = PortSide::of(out, net);
     let count = n.port_counts().count(side);
     let anchor = crate::board::port_anchor(n.rect, side, index, span, count);
@@ -172,7 +176,7 @@ pub fn fan(b: &Board, e: &crate::board::Edge, to: bool) -> Option<Fan> {
         for (i, p) in pins.iter().enumerate() {
             wires.push(vec![junction, *p + dir * lead, *p]);
             if numbered {
-                numbers.push((*p + dir * (lead / 2.0), i as u16 + 1));
+                numbers.push((*p + dir * (lead / 2.0), b.wire_number(e, i)));
             }
         }
         return Some(Fan { junction, trunk: None, wires, numbers, dir, anchor });
@@ -184,7 +188,7 @@ pub fn fan(b: &Board, e: &crate::board::Edge, to: bool) -> Option<Fan> {
         let f = foot(*p);
         wires.push(vec![f, *p]);
         if numbered {
-            numbers.push((pos2((f.x + p.x) / 2.0, (f.y + p.y) / 2.0), i as u16 + 1));
+            numbers.push((pos2((f.x + p.x) / 2.0, (f.y + p.y) / 2.0), b.wire_number(e, i)));
         }
     }
     Some(Fan { junction, trunk: Some((foot(first), foot(last))), wires, numbers, dir, anchor })
@@ -223,6 +227,18 @@ pub fn trim_to_fan(path: &[Pos2], fan_from: Option<&Fan>, fan_to: Option<&Fan>) 
         }
     }
     p
+}
+
+/// Marque du nombre de câbles d'un lien. Une branche qui part d'un point
+/// d'éclatement (ou d'un renvoi) l'a près de son arrivée : les branches
+/// partagent souvent le début de leur tracé, leurs marques s'y chevaucheraient.
+pub fn edge_bus_mark(b: &Board, e: &crate::board::Edge, path: &[Pos2]) -> Option<BusMark> {
+    if b.passage_at(e, false).is_some() {
+        let rev: Vec<Pos2> = path.iter().rev().copied().collect();
+        bus_mark(&rev)
+    } else {
+        bus_mark(path)
+    }
 }
 
 /// Le tracé tel qu'il est dessiné (arrêté aux peignes et aux éventails) :

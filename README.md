@@ -4,10 +4,6 @@ Schémas techniques (flux de signal, câblage, régie) sur un tableau blanc loca
 
 SKEMZ s'appelait « Tableau » jusqu'à la version 0.5.
 
- ## ▶ **Regarder le tutoriel vidéo**
-
-[![Tutoriel SKEMZ](https://img.youtube.com/vi/60K2Z1Hc68U/hqdefault.jpg)](https://www.youtube.com/watch?v=60K2Z1Hc68U)
-
 ## Installer sur macOS
 
 1. Installer les outils de compilation d'Apple (une seule fois) :
@@ -175,6 +171,35 @@ Ces pages sont en A4 paysage, à la suite du schéma, numérotées. Avec **Séle
 
 **Instruments hors liste du matériel.** Les objets de la catégorie Instruments ne sont pas comptés dans la liste du matériel (ils appartiennent souvent aux musiciens) ; la page le signale. Case **Compter dans la liste du matériel** dans la fiche pour changer, objet par objet.
 
+## Pieuvre et renvois (0.19)
+
+**Un multi vers plusieurs machines : Diviser.** Sélectionner un lien de plusieurs câbles, bouton **Diviser** dans sa barre :
+
+- **Pieuvre à l'arrivée** : le multi s'arrête sur un **point d'éclatement** (un petit rond) posé près de l'arrivée. Le tronc va jusqu'au point ; la machine d'arrivée devient une **branche** qui part du point et porte d'abord toutes les paires.
+- **Pieuvre au départ** : l'inverse, pour plusieurs sources qui se rassemblent dans un multi. Le point est posé près du départ.
+
+**Ajouter une branche.** Tirer un lien depuis le « + » du point vers une autre machine (passer d'abord la souris sur le point pour voir ses « + »). Dans la fiche de cette branche, **Port de départ** : taper ses paires, `9-12` (ou `9-12, 14`). Elles sont **retirées des autres branches** : la première, qui avait les 12 paires, passe à 1-8 toute seule, ses connecteurs d'arrivée compris. Le nombre de paires tapées fait le nombre de câbles de la branche. Une branche tirée alors qu'il reste des paires libres les prend d'office. Pour une pieuvre au départ, c'est **Port d'arrivée** de la source qu'on remplit.
+
+- Le point se déplace comme un objet. Sa barre donne le nombre de **Paires** : on ne peut pas descendre sous la plus haute paire branchée.
+- Une branche reprend l'allure, la **famille** et la couleur du câble. Changer la famille d'un morceau change tout le câble, point compris.
+- **N° des fils** sur un morceau numérote tout le câble, avec les **vrais numéros de paire** : la branche de l'ampli montre 9, 10, 11, 12 en face de ses IN 1 à 4.
+- Pas de pointe de flèche sur un point : le câble y continue. **Inverser** est grisé sur un lien branché à un point (il garde son sens).
+- **Retirer le point** (dans sa barre) recoud le lien s'il n'y a plus qu'une branche ; sinon SKEMZ dit combien il en reste à supprimer.
+
+**Alléger le schéma : Renvoi.** Un câble qui traverse tout le dessin peut s'arrêter sur une **étiquette** et reprendre plus loin sur une étiquette **du même nom**, sans trait entre les deux. Sélectionner le lien, bouton **Renvoi** : SKEMZ pose une étiquette de **sortie** (« MP1 ▶ ») près du départ et une d'**entrée** (avec une encoche) près de l'arrivée, nommées d'après le **repère** du lien (sinon R1, R2…). Les glisser où elles gênent le moins.
+
+- Sous une étiquette, la **zone** où se trouve l'autre (« → RÉGIE »), si elle est dans une zone de fond. Une étiquette **seule** est **rouge** et dit « sans entrée » ou « sans sortie ».
+- **Renommer** : double-clic sur l'étiquette (ou bouton **Renommer**), Entrée pour valider. Ses partenaires suivent. Donner à une étiquette le nom d'**un autre renvoi** la rattache à celui-là.
+- **Aller à l'autre** montre l'étiquette partenaire (même hors de l'écran). **Lignes** : le nombre de lignes, pour toutes les étiquettes du renvoi. **Sortie / Entrée** : seulement pour une étiquette sans lien.
+- **Le sens compte** : le câble **arrive** sur la sortie et **repart** de l'entrée. Un lien tiré depuis une étiquette de sortie, ou lâché sur une étiquette d'entrée, est refusé (la barre d'état dit pourquoi).
+- **Dupliquer ou copier-coller** une étiquette de sortie lui donne un nouveau nom (MP1-2), pour ne pas faire deux câbles du même nom ; une étiquette d'entrée copiée seule garde le sien (une entrée de plus pour le même renvoi).
+- **Retirer le renvoi** recoud le lien, s'il ne reste qu'une sortie et qu'une entrée.
+- Un renvoi se pose aussi sur une branche de pieuvre, et une pieuvre derrière un renvoi.
+
+**Tableau des connexions.** Chaque fil est suivi à travers les points et les renvois, jusqu'à l'appareil d'où il part : une ligne par trajet, avec une colonne **Paires** (seulement s'il y a des points ou des renvois dans le schéma) : `MP1 · 9-12 · 4 · Patch OUT 9-12 → Ampli IN 1-4`. Repère, signal, câble et longueur viennent du tronc (ou, s'il n'en a pas, du premier morceau qui en a, en partant de la source). Les paires qui ne repartent pas d'un point sont listées comme **paires libres** (de la réserve, pas une erreur). Un fil qu'on ne peut pas suivre jusqu'au bout (renvoi sans entrée ou sans sortie, rien n'arrive au point, paires pas encore choisies) est **en rouge**, avec la raison dans la colonne De ou Vers. Le total en bas compte chaque fil une fois.
+
+**Format 6.** Un schéma qui contient un point d'éclatement ou un renvoi est enregistré au **format 6** : les SKEMZ d'avant la 0.19 refusent de l'ouvrir (« Ce fichier vient d'une version plus récente de SKEMZ »). Sans point ni renvoi, rien ne change. Mettre à jour les postes des collègues avant de leur envoyer un tel schéma.
+
 ## Réglages du schéma : épaisseur des liens, taille du texte, familles de câbles
 
 Bouton **Réglages**, à côté de **Fichier**. Les réglages sont **enregistrés dans le schéma** : il s'affiche et s'imprime pareil chez tout le monde. Les changements se voient tout de suite derrière la fenêtre ; **Appliquer** les garde (un **Cmd+Z** les annule), **Annuler** remet tout comme avant.
@@ -242,7 +267,7 @@ Les chemins après `"mcp"` sont les dossiers autorisés ; sans eux, l'agent peut
 
 Ensuite, demander par exemple : « Crée ~/Documents/regie.board et dessine… ». Les chemins sont absolus (ou commencent par `~`) et doivent être dans un dossier autorisé. Si le schéma est ouvert dans SKEMZ, l'app le **recharge toute seule** dès qu'il change sur le disque, et **Cmd+Z** annule ce que l'agent a fait. Si tu as des modifications non enregistrées, SKEMZ demande quelle version garder.
 
-**Outils proposés à l'agent** : `schema_creer`, `schema_lire` (fiches et alertes réseau comprises), `bibliotheque_lister`, `objet_ajouter` (symbole avec sa fiche ; `legende` = nom), `bloc_ajouter` (zone de fond comprise), `tableau_ajouter` (formules comprises), `relier` (avec étiquette, pointes `fin` / `deux` / `aucune`, pointillés, épaisseur (cran 1 à 6), nombre de câbles, n° de sortie et d'entrée, ou `NET 2` pour un port réseau), `fiche_modifier` (fiche d'un objet ou d'une flèche, mêmes contrôles que la fenêtre ; `cartes` pour plusieurs cartes réseau), `modifier` (texte, couleur, taille, opacité, plan ; pointes, pointillés, épaisseur et sens d'un lien), `reglages_schema` (épaisseur des liens, taille et gras de chaque champ), `supprimer`, `disposer` (rangement automatique dans le sens du signal), `exporter_pdf` (avec liste du matériel, connexions, plan d'adressage, CSV, classeur Excel). Le serveur n'écrit que des fichiers `.board`, `.pdf` et les `.csv` et `.xlsx` à côté du PDF.
+**Outils proposés à l'agent** : `schema_creer`, `schema_lire` (fiches, alertes réseau et trajets des fils à travers les points et les renvois), `bibliotheque_lister`, `objet_ajouter` (symbole avec sa fiche ; `legende` = nom), `bloc_ajouter` (zone de fond, point d'éclatement et étiquette de renvoi compris), `tableau_ajouter` (formules comprises), `relier` (avec étiquette, pointes `fin` / `deux` / `aucune`, pointillés, épaisseur (cran 1 à 6), nombre de câbles, n° de sortie et d'entrée, ou `NET 2` pour un port réseau ; depuis ou vers un point d'éclatement, les paires `9-12`), `fiche_modifier` (fiche d'un objet ou d'une flèche, mêmes contrôles que la fenêtre ; `cartes` pour plusieurs cartes réseau), `modifier` (texte, couleur, taille, opacité, plan ; pointes, pointillés, épaisseur et sens d'un lien ; `diviser` et `renvoi` pour couper un lien, `lignes`, `sens` et `recoudre` pour un point ou une étiquette), `reglages_schema` (épaisseur des liens, taille et gras de chaque champ), `supprimer`, `disposer` (rangement automatique dans le sens du signal), `exporter_pdf` (avec liste du matériel, connexions, plan d'adressage, CSV, classeur Excel). Le serveur n'écrit que des fichiers `.board`, `.pdf` et les `.csv` et `.xlsx` à côté du PDF.
 
 **Attention aux fiches** : un agent qui lit un schéma lit aussi ses adresses IP, MAC et numéros de série, et les envoie au fournisseur du modèle. Ne pas brancher l'agent sur des schémas dont le plan d'adressage est confidentiel.
 
@@ -295,7 +320,7 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 
 À l'exécution : décocher **Vérifier les mises à jour**, relancer, puis `lsof -i -a -c skemz` (Mac, Linux) ne doit rien afficher. Avec la case cochée, on voit au plus une connexion à `api.github.com` au lancement, une fois par jour.
 
-## Limites connues (version 0.18.1)
+## Limites connues (version 0.19.0)
 
 - Un seul utilisateur à la fois par schéma : pas d'édition à plusieurs. Le verrou de présence prévient, il n'empêche pas.
 - La mise en forme s'applique au bloc entier : pas de gras sur un seul mot.
@@ -310,7 +335,10 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 - Routage automatique : chaque flèche essaie plusieurs tracés (L, Z, U et couloirs parallèles) et garde le meilleur, en évitant les formes et les autres flèches. Des flèches qui partent du même point partagent un tronc, si elles ont la même allure (mêmes pointes, même trait) ; sinon, ou accrochées à des points différents, elles gardent chacune leur couloir. Les liens contournent aussi les lignes de fiche affichées sous les objets. Ce n'est pas un contournement complet : dans un tableau très dense, une flèche peut traverser une forme. Il reste alors l'ajustement à la main.
 - Sur une ellipse, un bout fixé se place toujours au milieu d'un côté.
 - Une étiquette se déplace le long de son lien, pas à côté. Sur un lien sélectionné, la poignée du segment du milieu peut tomber sous l'étiquette : attraper l'étiquette par un autre endroit du texte.
-- Numéros des fils : 1, 2… dans l'ordre des connecteurs, pas le numéro de paire réel du multipaire (une paire 7 câblée sur l'IN 1 s'appelle « 1 »).
+- Numéros des fils : sur un lien simple, 1, 2… dans l'ordre des connecteurs, pas le numéro de paire réel (une paire 7 câblée sur l'IN 1 s'appelle « 1 ») ; le vrai numéro de paire seulement à travers un point d'éclatement ou un renvoi.
+- Points et renvois : la paire k qui entre ressort en k. Pour changer la numérotation (paire 9 qui devient paire 1), il faut un appareil entre les deux (un patch). Un point ou un renvoi n'a pas de fiche : repère, câble, longueur se mettent sur le tronc ; ceux d'une branche ne s'affichent dans le tableau que si le tronc n'en a pas.
+- Retours dans le même multi (des paires qui vont dans l'autre sens) : un second lien, dans l'autre sens, avec le même repère. SKEMZ ne sait pas que c'est le même câble physique : pas de total commun, pas de contrôle que les paires ne se chevauchent pas.
+- Le nom de zone sous une étiquette de renvoi disparaît en dessous d'environ 60 % de zoom (comme les numéros des connecteurs). L'étiquette d'un lien peut se retrouver serrée contre une étiquette de renvoi ou un point : déplacer l'un ou l'autre.
 - Le tableau des connexions garde les colonnes « De » et « Vers » même pour un lien sans pointe : c'est l'ordre dans lequel il a été tracé.
 - Connecteurs : entrées à gauche, sorties à droite, réseau en haut ; jamais en bas. Pas de nom par connecteur (« SDI 1 », « Ref ») mais un numéro ; au plus 512 de chaque. Sur une image agrandie pour ses connecteurs, les ronds sont sur le boîtier, pas sur le dessin.
 - Un port réseau est rattaché à la carte de même numéro (NET 2 = carte 2) : retirer une carte décale les suivantes, et les liens restent sur leur numéro de port. Plusieurs ports pour une même carte (deux prises en redondance sur une seule IP) : saisir le nombre de ports à la main, le nom de carte n'apparaît alors que sur les premiers.
@@ -362,6 +390,8 @@ grep -n "api.github.com\|fn get\|fn check\|fn install" src/maj.rs
 - `src/maj.rs` : mises à jour (GitHub, signature minisign, remplacement du programme), testé ; `src/maj_ui.rs` : le cadre en bas à droite. Le seul code qui touche au réseau.
 - `src/verrou.rs` : verrou de présence, testé ; sa fenêtre est dans `src/disk_ui.rs`.
 - `src/mcp.rs` : serveur MCP (JSON-RPC sur l'entrée/sortie standard), testé.
+- `src/passage.rs` : points d'éclatement et renvois (couper un lien, le recoudre, suivre un fil jusqu'à sa source, lignes des branches), testé ; `src/passage_ui.rs` : leurs boutons et leur barre.
+- `src/ports.rs` : connecteurs dessinés, peignes et éventails des multipaires, numéros des fils.
 - `src/layer_ui.rs`, `src/disk_ui.rs` : menus Opacité et Ordre, rechargement d'un fichier modifié ailleurs.
 - `src/ouverture.rs` : fichiers ouverts depuis le Finder (macOS).
 - `src/library.rs` : dossier de la bibliothèque (lecture, ajout, renommage, réglages), testé.

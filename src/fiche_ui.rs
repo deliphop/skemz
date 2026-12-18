@@ -233,7 +233,7 @@ impl SkemzApp {
                     "port_arrivee" => e.to,
                     _ => continue,
                 };
-                if let Err(msg) = self.board.check_port_list(end, ed.draft.get(d.key), qty) {
+                if let Err(msg) = self.board.check_port_list(end, d.key == "port_arrivee", ed.draft.get(d.key), qty) {
                     errors[i] = Some(msg);
                 }
             }
@@ -337,8 +337,8 @@ impl SkemzApp {
                     for i in range {
                         let d = &defs[i];
                         let auto = match (ed.target, d.key) {
-                            (FicheTarget::Edge(id), "port_depart") => self.board.edge(id).and_then(|e| e.port_label_at(false).map(|l| if e.quantity() > 1 { format!("{l} ; ou n° choisis : 1-4, 7…") } else { l })),
-                            (FicheTarget::Edge(id), "port_arrivee") => self.board.edge(id).and_then(|e| e.port_label_at(true).map(|l| if e.quantity() > 1 { format!("{l} ; ou n° choisis : 1-4, 7…") } else { l })),
+                            (FicheTarget::Edge(id), "port_depart") => self.board.edge(id).and_then(|e| self.port_hint(e, false)),
+                            (FicheTarget::Edge(id), "port_arrivee") => self.board.edge(id).and_then(|e| self.port_hint(e, true)),
                             (FicheTarget::Node(_), "ports_reseau") if net_ports_auto > 0 => Some(format!("{net_ports_auto} (un par carte réseau)")),
                             _ => None,
                         };
@@ -528,6 +528,15 @@ impl SkemzApp {
     }
 
     /// Connecteurs numérotés d'un objet (entrées à gauche, sorties à droite).
+    /// Aide sous le champ « Port de départ / d'arrivée » d'un lien.
+    fn port_hint(&self, e: &board::Edge, to: bool) -> Option<String> {
+        let label = self.board.end_label(e, to)?;
+        if self.board.passage_at(e, to).is_some() {
+            return Some(format!("{label} ; ex. 9-12 (retirées des autres liens)"));
+        }
+        Some(if e.quantity() > 1 { format!("{label} ; ou n° choisis : 1-4, 7…") } else { label })
+    }
+
     pub(super) fn draw_pins(&self, painter: &egui::Painter, origin: Pos2, n: &board::Node, used: &board::UsedPorts) {
         if n.port_counts().total() == 0 {
             return;

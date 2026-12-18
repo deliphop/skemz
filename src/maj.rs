@@ -136,7 +136,11 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
     }
     let l: Latest = serde_json::from_str(json).map_err(|e| format!("Réponse de GitHub illisible : {e}"))?;
     let asset = l.assets.iter().find(|a| a.name.ends_with(asset_suffix()));
-    let signature = asset.and_then(|a| l.assets.iter().find(|s| s.name == format!("{}.minisig", a.name)));
+    // minisign 2 (Homebrew) nomme ses signatures « .minisig2 » : les deux comptent.
+    let signature = asset.and_then(|a| {
+        let sig = |ext: &str| l.assets.iter().find(|s| s.name == format!("{}.{ext}", a.name));
+        sig("minisig").or_else(|| sig("minisig2"))
+    });
     Ok(Release {
         version: l.tag_name.trim_start_matches(['v', 'V']).to_string(),
         page: l.html_url,
@@ -374,6 +378,10 @@ mod tests {
         assert_eq!(r.version, "0.18.0");
         assert_eq!(r.asset.as_deref(), Some("https://x/a"));
         assert_eq!(r.signature.as_deref(), Some("https://x/a.minisig"));
+        // Signature de minisign 2, nommée « .minisig2 ».
+        let json2 = json.replace(".minisig\"", ".minisig2\"");
+        assert!(json2.contains(".minisig2"));
+        assert_eq!(parse_release(&json2).unwrap().signature.as_deref(), Some("https://x/a.minisig2"));
         assert!(parse_release("<html>").is_err());
     }
 

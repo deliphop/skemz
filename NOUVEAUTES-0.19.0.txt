@@ -1,0 +1,53 @@
+SKEMZ 0.19.0
+
+Format des fichiers : 6, seulement pour les schémas qui contiennent un point
+d'éclatement ou un renvoi. Les SKEMZ d'avant la 0.19 refusent de les ouvrir
+(« Ce fichier vient d'une version plus récente de SKEMZ ») : mettre à jour
+les postes avant d'envoyer un tel schéma. Les autres schémas ne changent pas
+et s'ouvrent toujours dans la 0.18.
+
+Un multi vers plusieurs machines (pieuvre)
+- Bouton « Diviser » dans la barre d'un lien de plusieurs câbles :
+  « Pieuvre à l'arrivée » pose un point d'éclatement près de l'arrivée ;
+  « Pieuvre au départ », près du départ (plusieurs sources dans un multi).
+- Tirer une branche du « + » du point vers une autre machine, puis taper ses
+  paires dans sa fiche (Port de départ : 9-12). Elles sont retirées des
+  autres branches, connecteurs d'arrivée compris.
+- La branche reprend la famille et la couleur du câble ; changer la famille
+  d'un morceau change tout le câble.
+- « N° des fils » numérote tout le câble avec les vrais numéros de paire
+  (l'ampli lit 9, 10, 11, 12 en face de ses IN 1 à 4).
+- « Retirer le point » recoud le lien quand il ne reste qu'une branche.
+
+Renvois
+- Bouton « Renvoi » dans la barre d'un lien : le câble s'arrête sur une
+  étiquette de sortie (MP1 ▶) et reprend plus loin sur l'étiquette d'entrée
+  du même nom, sans trait entre les deux. Pour alléger un schéma chargé.
+- Sous chaque étiquette, la zone où se trouve l'autre (→ RÉGIE). Une
+  étiquette seule est rouge (« sans entrée »).
+- Renommer une étiquette renomme les autres ; « Aller à l'autre » la montre ;
+  « Retirer le renvoi » recoud le lien.
+
+Tableau des connexions
+- Chaque fil est suivi à travers les points et les renvois jusqu'à
+  l'appareil d'où il part : une ligne par trajet, avec ses paires
+  (MP1 · 9-12 · Patch OUT 9-12 → Ampli IN 1-4).
+- En rouge, un fil qu'on ne peut pas suivre jusqu'au bout (renvoi sans
+  entrée, rien n'arrive au point).
+
+Corrections
+- Dupliquer ou coller un lien garde tout ce qu'il avait : ses connecteurs
+  choisis (« 1-4, 7 »), son épaisseur, ses numéros de fils, la place de son
+  étiquette. Avant, la copie les perdait.
+- Un lien de plusieurs câbles accroché vers le bas d'un objet remonte pour
+  avoir tous ses connecteurs (avant, il en perdait).
+- Mises à jour : les signatures nommées .minisig2 (minisign 2) sont aussi
+  acceptées.
+
+Agent (extension Claude)
+- modifier sur un lien : diviser (arrivee / depart), renvoi (nom).
+- modifier sur un point ou une étiquette : lignes, texte (renommer), sens,
+  recoudre.
+- relier depuis ou vers un point : port_depart / port_arrivee « 9-12 ».
+- bloc_ajouter : eclatement, renvoi.
+- schema_lire : trajets des fils à travers les points et les renvois.

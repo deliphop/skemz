@@ -74,6 +74,15 @@ Multipaire sur des entrées choisies : fiche du lien, Port d'arrivée
 « 1-4, 7, 9-13 » ; le lien s'ouvre en peigne sur ces connecteurs.
 Bouton « N° des fils » : chaque fil numéroté aux deux bouts.
 Étiquette d'un lien : la glisser pour la déplacer le long du lien.
+Un multi vers plusieurs machines : sélectionner le lien, « Diviser » >
+« Pieuvre à l'arrivée ». Tirer une branche du « + » du point vers une autre
+machine, puis taper ses paires (9-12) dans « Port de départ » de sa fiche :
+elles sont retirées des autres branches.
+« Renvoi » (barre du lien) : le câble s'arrête sur une étiquette (MP1 ▶) et
+reprend plus loin sur l'étiquette du même nom, sans trait entre les deux.
+Double-clic sur une étiquette pour la renommer : l'autre suit.
+Un schéma avec un point d'éclatement ou un renvoi ne s'ouvre pas dans les
+versions d'avant la 0.19 : mettre à jour les postes des collègues.
 Remplacer : sélectionner un objet, bouton « Remplacer » : par un symbole de la
 bibliothèque, une image ou un rectangle. Liens, fiche et connecteurs restent.
 À l'export PDF (Ctrl+E), cases à cocher pour ajouter la liste du matériel, le

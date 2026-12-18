@@ -16,6 +16,7 @@ mod mcp;
 mod library;
 mod lists;
 mod ouverture;
+mod passage;
 mod ports;
 mod reglages;
 mod gdm;

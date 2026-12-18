@@ -15,10 +15,12 @@ pub type Id = u64;
 
 /// Version du format de fichier. À incrémenter si la structure change.
 /// 2 : images, styles de texte. 3 : tableaux. 4 : cartes réseau (0.15).
+/// 5 : câbles sur des connecteurs choisis (0.18). 6 : points d'éclatement
+/// et renvois (0.19).
 /// Une version plus ancienne de l'app refuse ces fichiers avec un message
 /// clair au lieu d'une erreur obscure — ou, pour le 4, au lieu de perdre
 /// les adresses IP sans rien dire (la 0.14 ignorerait les cartes).
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
@@ -28,9 +30,22 @@ pub enum Kind {
     Text,
     Image,
     Table,
+    /// Point d'éclatement d'un multi : les paires entrent d'un côté et
+    /// repartent, chacune avec son numéro, vers plusieurs machines (pieuvre).
+    Eclatement,
+    /// Renvoi : étiquette où un câble s'arrête (sortie) ou reprend
+    /// (entrée), sans trait entre les deux ; les étiquettes de même nom
+    /// sont reliées.
+    Renvoi,
 }
 
 impl Kind {
+    /// Nœud de passage : les fils le traversent (point d'éclatement,
+    /// renvoi) ; ce n'est pas un appareil.
+    pub fn is_passage(self) -> bool {
+        matches!(self, Kind::Eclatement | Kind::Renvoi)
+    }
+
     /// Taille par défaut quand on crée l'élément d'un simple clic.
     pub fn default_size(self) -> Vec2 {
         match self {
@@ -40,12 +55,14 @@ impl Kind {
             Kind::Text => vec2(220.0, 40.0),
             Kind::Image => vec2(200.0, 200.0),
             Kind::Table => vec2(360.0, 96.0),
+            Kind::Eclatement => vec2(ECLATEMENT_SIZE, ECLATEMENT_SIZE),
+            Kind::Renvoi => vec2(96.0, 30.0),
         }
     }
 
     /// Ce type de forme peut-il porter du texte ?
     pub fn has_text(self) -> bool {
-        !matches!(self, Kind::Image | Kind::Table)
+        !matches!(self, Kind::Image | Kind::Table | Kind::Eclatement)
     }
 }
 
@@ -115,6 +132,19 @@ pub struct Node {
     /// alors dessinée sans déformation, centrée dans un boîtier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aspect: Option<f32>,
+    /// Nœud de passage : nombre de lignes (paires) qu'il fait passer.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lignes: u16,
+    /// Renvoi : étiquette d'entrée (le câble reprend ici) ; sinon de sortie.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub entree: bool,
+}
+
+/// Diamètre d'un point d'éclatement.
+pub const ECLATEMENT_SIZE: f32 = 14.0;
+
+fn is_zero(v: &u16) -> bool {
+    *v == 0
 }
 
 /// Opacité de chaque partie d'un bloc, de 0 (invisible) à 1 (opaque).
@@ -253,6 +283,13 @@ impl Node {
     /// Connecteurs d'après la fiche. Ports réseau : le nombre saisi, sinon
     /// un par carte réseau.
     pub fn port_counts(&self) -> Ports {
+        // Nœud de passage : une ligne par paire, de part et d'autre.
+        match self.kind {
+            Kind::Eclatement => return Ports { ins: self.lignes, outs: self.lignes, net: 0 },
+            Kind::Renvoi if self.entree => return Ports { outs: self.lignes, ..Ports::default() },
+            Kind::Renvoi => return Ports { ins: self.lignes, ..Ports::default() },
+            _ => {}
+        }
         let Some(f) = &self.fiche else { return Ports::default() };
         let get = |k: &str| f.get(k).parse::<u16>().ok().map(|n| n.min(512));
         Ports {
@@ -266,6 +303,9 @@ impl Node {
     /// pour les entrées/sorties, en largeur pour le réseau (une image garde
     /// ses proportions). Renvoie vrai s'il a changé.
     pub fn fit_ports(&mut self) -> bool {
+        if self.kind.is_passage() {
+            return false;
+        }
         let p = self.port_counts();
         let need_h = p.ins.max(p.outs) as f32 * PORT_PITCH + 8.0;
         let need_w = p.net as f32 * PORT_PITCH + 8.0;
@@ -304,27 +344,28 @@ impl Node {
             Kind::Sticky => &[Part::Fill, Part::Text],
             Kind::Text => &[Part::Text],
             Kind::Image => &[Part::Fill],
+            Kind::Eclatement | Kind::Renvoi => &[],
         }
     }
 
     pub fn font_size(&self) -> f32 {
         self.style.size.unwrap_or(match self.kind {
             Kind::Text => 20.0,
-            Kind::Table => 14.0,
+            Kind::Table | Kind::Renvoi => 14.0,
             _ => 16.0,
         })
     }
 
     pub fn align(&self) -> TextAlign {
         self.style.align.unwrap_or(match self.kind {
-            Kind::Rect | Kind::Ellipse => TextAlign::Center,
+            Kind::Rect | Kind::Ellipse | Kind::Renvoi => TextAlign::Center,
             _ => TextAlign::Left,
         })
     }
 
     /// Texte centré verticalement (sinon collé en haut).
     pub fn valign_center(&self) -> bool {
-        matches!(self.kind, Kind::Rect | Kind::Ellipse)
+        matches!(self.kind, Kind::Rect | Kind::Ellipse | Kind::Renvoi)
     }
 
     /// Marge intérieure du texte, en unités du tableau.
@@ -332,6 +373,7 @@ impl Node {
         match self.kind {
             Kind::Text => 4.0,
             Kind::Ellipse => 22.0,
+            Kind::Renvoi => 5.0,
             _ => 12.0,
         }
     }
@@ -339,6 +381,8 @@ impl Node {
 
     pub fn contains(&self, p: Pos2) -> bool {
         match self.kind {
+            // Petit point : on l'attrape d'un peu plus loin.
+            Kind::Eclatement => (p - self.rect.center()).length() <= (self.rect.width() / 2.0).max(9.0),
             Kind::Ellipse => {
                 let c = self.rect.center();
                 let r = self.rect.size() / 2.0;
@@ -517,6 +561,17 @@ pub fn compress_ports(list: &[u16]) -> String {
 
 /// « 1-4, 7, 9-13 » → n° 0 à 3, 6, 8 à 12, dans l'ordre. `None` : ce
 /// n'est pas une liste de numéros (texte libre).
+/// « paires 9-12 » → « 9-12 » (et « paire », « lignes », « ligne »).
+pub fn strip_line_word(text: &str) -> &str {
+    let t = text.trim();
+    for w in ["paires", "paire", "lignes", "ligne"] {
+        if t.len() > w.len() && t.is_char_boundary(w.len()) && t[..w.len()].eq_ignore_ascii_case(w) && t[w.len()..].starts_with(char::is_whitespace) {
+            return t[w.len()..].trim();
+        }
+    }
+    t
+}
+
 pub fn parse_port_list(text: &str) -> Result<Option<Vec<u16>>, String> {
     let t = text.trim();
     if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ';' | '-' | '–' | ' ')) || !t.chars().any(|c| c.is_ascii_digit()) {
@@ -641,7 +696,7 @@ impl Default for Board {
 }
 
 impl Board {
-    fn alloc_id(&mut self) -> Id {
+    pub(crate) fn alloc_id(&mut self) -> Id {
         let id = self.next_id;
         self.next_id += 1;
         id
@@ -649,7 +704,7 @@ impl Board {
 
     pub fn add_node(&mut self, kind: Kind, rect: Rect, color: [u8; 4]) -> Id {
         let id = self.alloc_id();
-        self.nodes.push(Node { id, kind, rect, text: String::new(), color, style: TextStyle::default(), image: None, table: None, opacity: Opacity::default(), fiche: None, fond: false, aspect: None });
+        self.nodes.push(Node { id, kind, rect, text: String::new(), color, style: TextStyle::default(), image: None, table: None, opacity: Opacity::default(), fiche: None, fond: false, aspect: None, lignes: 0, entree: false });
         id
     }
 
@@ -748,6 +803,12 @@ impl Board {
     /// avant la 0.15.
     /// Câbles sur des connecteurs qui ne se suivent pas (0.18) : une
     /// version plus ancienne les dessinerait à la suite, donc faux.
+    /// Points d'éclatement et renvois (0.19) : une version plus ancienne
+    /// ne saurait pas les dessiner.
+    fn needs_v6(&self) -> bool {
+        self.nodes.iter().any(|n| n.kind.is_passage())
+    }
+
     fn needs_v5(&self) -> bool {
         self.edges.iter().any(|e| !e.ports_depart.is_empty() || !e.ports_arrivee.is_empty())
     }
@@ -765,7 +826,7 @@ impl Board {
     pub fn add_table(&mut self, at: Pos2, table: Table, color: [u8; 4]) -> Id {
         let id = self.alloc_id();
         let rect = Rect::from_min_size(at, table.size());
-        self.nodes.push(Node { id, kind: Kind::Table, rect, text: String::new(), color, style: TextStyle::default(), image: None, table: Some(table), opacity: Opacity::default(), fiche: None, fond: false, aspect: None });
+        self.nodes.push(Node { id, kind: Kind::Table, rect, text: String::new(), color, style: TextStyle::default(), image: None, table: Some(table), opacity: Opacity::default(), fiche: None, fond: false, aspect: None, lignes: 0, entree: false });
         id
     }
 
@@ -882,7 +943,9 @@ impl Board {
                 if count == 0 {
                     return End::Node(id);
                 }
-                let index = index.min(count - 1);
+                // Plus de câbles qu'il ne reste de connecteurs après le
+                // premier : la plage recule pour les loger tous.
+                let index = index.min(count - 1).min(count.saturating_sub(qty));
                 End::port(id, side, index, qty.min(count - index).max(1))
             }
             other => other,
@@ -919,12 +982,38 @@ impl Board {
     /// câbles (« 1-4, 7, 9-13 ») et les applique. Un texte qui n'est pas une
     /// liste de numéros (« SDI OUT 1 ») reste un simple texte.
     pub fn apply_port_lists(&mut self, edge: Id) -> Result<(), String> {
+        // D'abord les bouts sur un point d'éclatement ou un renvoi : les
+        // paires tapées donnent le nombre de câbles, et les autres liens
+        // branchés au même endroit les lâchent.
+        let mut passage_len: Option<usize> = None;
         for to in [false, true] {
             let Some(e) = self.edge(edge) else { return Ok(()) };
+            if self.passage_at(e, to).is_none() {
+                continue;
+            }
             let key = if to { "port_arrivee" } else { "port_depart" };
             let text = e.fiche.as_ref().map(|f| f.get(key).to_string()).unwrap_or_default();
             let end = if to { e.to } else { e.from };
-            let list = self.check_port_list(end, &text, e.quantity())?;
+            let Some(list) = self.check_port_list(end, to, &text, 0)? else { continue };
+            if passage_len.is_some_and(|n| n != list.len()) {
+                return Err("Pas autant de paires aux deux bouts du lien".into());
+            }
+            passage_len = Some(list.len());
+            if let Some(e) = self.edge_mut(edge) {
+                e.fiche.get_or_insert_with(Default::default).set("quantite", &list.len().to_string());
+            }
+            self.claim_lines(edge, to, &list);
+            self.set_end_ports(edge, to, &list);
+        }
+        for to in [false, true] {
+            let Some(e) = self.edge(edge) else { return Ok(()) };
+            if self.passage_at(e, to).is_some() {
+                continue;
+            }
+            let key = if to { "port_arrivee" } else { "port_depart" };
+            let text = e.fiche.as_ref().map(|f| f.get(key).to_string()).unwrap_or_default();
+            let end = if to { e.to } else { e.from };
+            let list = self.check_port_list(end, to, &text, e.quantity())?;
             let Some(e) = self.edge_mut(edge) else { return Ok(()) };
             let slot = if to { &mut e.ports_arrivee } else { &mut e.ports_depart };
             slot.clear();
@@ -948,13 +1037,33 @@ impl Board {
     /// Connecteurs tapés pour un bout : `None` si le texte n'est pas une
     /// liste de numéros ou si le bout n'est pas sur des connecteurs ; une
     /// erreur si la liste ne colle pas (nombre de câbles, n° inexistant).
-    pub fn check_port_list(&self, end: End, text: &str, qty: u16) -> Result<Option<Vec<u16>>, String> {
+    pub fn check_port_list(&self, end: End, to: bool, text: &str, qty: u16) -> Result<Option<Vec<u16>>, String> {
+        // Sur un point ou un renvoi, « paires 9-12 » ou « lignes 1-4 » (comme
+        // la fiche les affiche) : la liste seule.
+        let text = match end.node_id().filter(|id| self.is_passage(*id)) {
+            Some(_) => strip_line_word(text),
+            None => text,
+        };
         let Some(list) = parse_port_list(text)? else { return Ok(None) };
-        let End::Port { id, out, net, .. } = end else { return Ok(None) };
-        let side = PortSide::of(out, net);
+        // Sur un nœud de passage pas encore branché : ses entrées à
+        // l'arrivée d'un lien, ses sorties au départ.
+        let (id, side) = match end {
+            End::Port { id, out, net, .. } => (id, PortSide::of(out, net)),
+            End::Node(id) if self.is_passage(id) => (id, if to { PortSide::In } else { PortSide::Out }),
+            _ => return Ok(None),
+        };
         let count = self.port_counts(id).count(side);
+        let kind = self.node(id).map(|n| n.kind);
         if let Some(k) = list.iter().find(|k| **k >= count) {
-            return Err(format!("{} {} n'existe pas ({count} sur cet objet)", side.name(), k + 1));
+            return Err(match kind {
+                Some(Kind::Eclatement) => format!("paire {} : le point n'en a que {count}", k + 1),
+                Some(Kind::Renvoi) => format!("ligne {} : le renvoi n'en a que {count}", k + 1),
+                _ => format!("{} {} n'existe pas ({count} sur cet objet)", side.name(), k + 1),
+            });
+        }
+        // Sur un nœud de passage, le nombre de paires tapées fait le nombre de câbles.
+        if kind.is_some_and(Kind::is_passage) {
+            return Ok(Some(list));
         }
         if list.len() != qty as usize {
             return Err(format!("{} connecteur(s) pour {qty} câble(s)", list.len()));
@@ -976,6 +1085,9 @@ impl Board {
         let network = pa.net > 0 && pb.net > 0 && (only_net(pa) || only_net(pb));
         let pick = |b: &Board, end: End, prefer_out: bool| -> End {
             let End::Node(id) = end else { return end };
+            if b.is_passage(id) {
+                return end;
+            }
             let p = b.port_counts(id);
             if p.ins + p.outs == 0 && !network {
                 // Seulement du réseau, mais l'autre bout n'en a pas : bord libre.
@@ -1003,6 +1115,8 @@ impl Board {
             e.from = from;
             e.to = to;
         }
+        self.seat_on_passage(edge, false);
+        self.seat_on_passage(edge, true);
     }
 
     /// Après un changement de fiche : les liens déjà là suivent les
@@ -1115,7 +1229,7 @@ impl Board {
     pub fn next_shape(&self, id: Id, shape_color: [u8; 4]) -> Option<(Kind, Vec2, [u8; 4], TextStyle)> {
         let n = self.node(id)?;
         Some(match n.kind {
-            Kind::Image | Kind::Table => (Kind::Rect, Kind::Rect.default_size(), shape_color, TextStyle::default()),
+            Kind::Image | Kind::Table | Kind::Eclatement | Kind::Renvoi => (Kind::Rect, Kind::Rect.default_size(), shape_color, TextStyle::default()),
             k => (k, n.rect.size(), n.color, n.style.clone()),
         })
     }
@@ -1208,16 +1322,11 @@ impl Board {
         let inside = |end: End| end.node_id().is_some_and(|id| map.contains_key(&id));
         let inner: Vec<Edge> = self.edges.iter().filter(|e| inside(e.from) && inside(e.to)).cloned().collect();
         for e in inner {
-            let id = self.add_edge(e.from.remap_node(&map), e.to.remap_node(&map), e.color, e.style);
-            let copy = self.edge_mut(id).expect("vient d'être créée");
-            copy.points = e.points.iter().map(|p| *p + offset).collect();
-            copy.label = e.label;
-            copy.fiche = e.fiche;
-            copy.heads = e.heads;
-            copy.dashed = e.dashed;
+            self.copy_edge(&e, &map, offset);
         }
         let new: Vec<Id> = ids.iter().filter_map(|id| map.get(id).copied()).collect();
         crate::fiche::renumber(self, &new);
+        self.rename_copied_renvois(&new);
         new
     }
 
@@ -1226,16 +1335,8 @@ impl Board {
     pub fn import(&mut self, other: &Board, offset: Vec2) -> Vec<Id> {
         let mut map = std::collections::HashMap::new();
         for n in &other.nodes {
-            let id = self.add_node(n.kind, n.rect.translate(offset), n.color);
-            let copy = self.node_mut(id).expect("vient d'être créée");
-            copy.text = n.text.clone();
-            copy.style = n.style.clone();
-            copy.image = n.image.clone();
-            copy.table = n.table.clone();
-            copy.opacity = n.opacity;
-            copy.fiche = n.fiche.clone();
-            copy.fond = n.fond;
-            copy.aspect = n.aspect;
+            let id = self.alloc_id();
+            self.nodes.push(Node { id, rect: n.rect.translate(offset), ..n.clone() });
             if let Some(key) = &n.image
                 && let Some(asset) = other.assets.get(key)
             {
@@ -1245,17 +1346,26 @@ impl Board {
         }
         let inside = |end: End| end.node_id().is_some_and(|id| map.contains_key(&id));
         for e in other.edges.iter().filter(|e| inside(e.from) && inside(e.to)) {
-            let id = self.add_edge(e.from.remap_node(&map), e.to.remap_node(&map), e.color, e.style);
-            let copy = self.edge_mut(id).expect("vient d'être créée");
-            copy.points = e.points.iter().map(|p| *p + offset).collect();
-            copy.label = e.label.clone();
-            copy.fiche = e.fiche.clone();
-            copy.heads = e.heads;
-            copy.dashed = e.dashed;
+            self.copy_edge(e, &map, offset);
         }
         let new: Vec<Id> = other.nodes.iter().map(|n| map[&n.id]).collect();
         crate::fiche::renumber(self, &new);
+        self.rename_copied_renvois(&new);
         new
+    }
+
+    /// Copie d'un lien entre des blocs copiés (`map` : ancien → nouveau),
+    /// avec tout ce qu'il porte (fiche, connecteurs choisis, épaisseur…).
+    fn copy_edge(&mut self, e: &Edge, map: &std::collections::HashMap<Id, Id>, offset: Vec2) -> Id {
+        let id = self.alloc_id();
+        self.edges.push(Edge {
+            id,
+            from: e.from.remap_node(map),
+            to: e.to.remap_node(map),
+            points: e.points.iter().map(|p| *p + offset).collect(),
+            ..e.clone()
+        });
+        id
     }
 
     /// Même contenu visible (ignore le compteur interne d'identifiants).
@@ -1267,7 +1377,9 @@ impl Board {
         let mut b = self.clone();
         b.gc_assets();
         // Format 1 tant que possible : l'ancienne version de l'app peut encore l'ouvrir.
-        b.version = if b.needs_v5() {
+        b.version = if b.needs_v6() {
+            6
+        } else if b.needs_v5() {
             5
         } else if b.needs_v4() {
             4
@@ -1478,7 +1590,7 @@ mod tests {
 
     #[test]
     fn ellipse_clip_lands_on_ellipse() {
-        let n = Node { id: 1, kind: Kind::Ellipse, rect: r(0., 0., 200., 100.), text: String::new(), color: Y, style: TextStyle::default(), image: None, table: None, opacity: Opacity::default(), fiche: None, fond: false, aspect: None };
+        let n = Node { id: 1, kind: Kind::Ellipse, rect: r(0., 0., 200., 100.), text: String::new(), color: Y, style: TextStyle::default(), image: None, table: None, opacity: Opacity::default(), fiche: None, fond: false, aspect: None, lignes: 0, entree: false };
         let q = route::clip_to_border(&n, n.rect.center(), p(1000., 400.));
         let d = (q - n.rect.center()) / vec2(100., 50.);
         assert!((d.x * d.x + d.y * d.y - 1.0).abs() < 1e-3);
@@ -1833,9 +1945,9 @@ mod tests {
         assert_eq!(b.edge(e).unwrap().to.port_label().as_deref(), Some("IN 1-10"));
         // Trop ou pas assez de connecteurs, ou un n° qui n'existe pas : refusé.
         let to = b.edge(e).unwrap().to;
-        assert!(b.check_port_list(to, "1-4", 10).is_err());
-        assert!(b.check_port_list(to, "1-4, 7, 9-12, 17", 10).is_err());
-        assert_eq!(b.check_port_list(End::Node(con), "1-4", 10), Ok(None), "pas sur des connecteurs : texte");
+        assert!(b.check_port_list(to, true, "1-4", 10).is_err());
+        assert!(b.check_port_list(to, true, "1-4, 7, 9-12, 17", 10).is_err());
+        assert_eq!(b.check_port_list(End::Node(con), true, "1-4", 10), Ok(None), "pas sur des connecteurs : texte");
         b.edge_mut(e).unwrap().fiche.as_mut().unwrap().set("port_arrivee", "1-4, 7, 9-13");
         b.apply_port_lists(e).unwrap();
         b.sync_bus(e);

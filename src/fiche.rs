@@ -301,6 +301,11 @@ pub fn renumber(b: &mut Board, ids: &[Id]) {
 
 /// Nom d'un bloc dans les tableaux : sa fiche, sinon la 1re ligne de son texte.
 pub fn node_name(n: &Node) -> String {
+    match n.kind {
+        Kind::Eclatement => return "point d'éclatement".into(),
+        Kind::Renvoi => return format!("renvoi « {} »", n.text.trim()),
+        _ => {}
+    }
     // Fiche sans nom ni modèle (un rectangle « Switch ») : son texte d'abord.
     if let Some(f) = &n.fiche
         && (!f.get("nom").is_empty() || !f.get("modele").is_empty() || n.text.trim().is_empty())
@@ -420,6 +425,10 @@ pub fn port_text(e: &Edge, start: bool) -> String {
 /// Port d'un bout de lien pour les tableaux : comme `port_text`, avec le
 /// nom de la carte réseau au bout d'un port réseau (« NET 1 · Dante A »).
 pub fn port_text_on(b: &Board, e: &Edge, start: bool) -> String {
+    // Sur un point d'éclatement ou un renvoi : ses paires (lignes).
+    if b.passage_at(e, !start).is_some() {
+        return b.end_label(e, !start).unwrap_or_default();
+    }
     let t = port_text(e, start);
     let end = if start { e.from } else { e.to };
     if let End::Port { id, net: true, index, span, .. } = end
@@ -738,53 +747,188 @@ fn end_node(b: &Board, end: &End, depth: u8) -> Option<Id> {
 }
 
 /// Liste de câblage : une ligne par lien (avec le nombre de câbles).
+/// À travers un point d'éclatement ou un renvoi, chaque fil est remonté
+/// jusqu'à l'appareil d'où il part : une ligne par trajet complet
+/// (« MP1 · paires 9-12 : Patch OUT 9-12 → Ampli IN 1-4 »), plus les paires
+/// qui ne repartent nulle part.
 pub fn connections(b: &Board) -> Report {
     let name = |end: &End| end_node(b, end, 0).and_then(|id| b.node(id)).map(node_name).unwrap_or_else(|| "—".into());
     let clash: BTreeSet<Id> = b.used_ports(None).into_values().filter(|v| v.len() > 1).flatten().collect();
     // Colonne Famille seulement si un lien en a une (tableaux d'avant inchangés).
     let with_family = b.edges.iter().any(|e| e.fiche.as_ref().is_some_and(|f| !f.get("famille").is_empty()));
-    let mut rows: Vec<(Vec<String>, bool)> = b
-        .edges
-        .iter()
-        .map(|e| {
-            let f = e.fiche.clone().unwrap_or_default();
-            let mut row = vec![
-                f.get("repere").to_string(),
-                e.quantity().to_string(),
-                name(&e.from),
-                port_text_on(b, e, true),
-                name(&e.to),
-                port_text_on(b, e, false),
-                e.label.trim().to_string(),
-                f.get("cable").to_string(),
-                f.get("longueur").to_string(),
-            ];
-            if with_family {
-                row.insert(7, f.get("famille").to_string());
+    // Colonne Paires seulement s'il y a des points d'éclatement ou des renvois.
+    let with_pairs = b.nodes.iter().any(|n| n.kind.is_passage());
+    struct Row {
+        repere: String,
+        paires: String,
+        qty: u32,
+        de: String,
+        port_de: String,
+        vers: String,
+        port_vers: String,
+        signal: String,
+        famille: String,
+        cable: String,
+        longueur: String,
+        flagged: bool,
+        broken: bool,
+    }
+    let field = |chain: &[Id], key: &str| -> String {
+        chain.iter().filter_map(|id| b.edge(*id)).filter_map(|e| e.fiche.as_ref()).map(|f| f.get(key).trim().to_string()).find(|v| !v.is_empty()).unwrap_or_default()
+    };
+    let label = |chain: &[Id]| chain.iter().filter_map(|id| b.edge(*id)).map(|e| e.label.trim().to_string()).find(|v| !v.is_empty()).unwrap_or_default();
+    let side_list = |end: End, list: &[u16]| match end.port_side() {
+        Some(side) if !list.is_empty() => format!("{} {}", side.name(), crate::board::compress_ports(list)),
+        _ => String::new(),
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    /// Où arrivent des fils (rangs dans le lien) : nom, connecteurs, alerte.
+    type Vers<'a> = dyn Fn(&[usize]) -> (String, String, bool) + 'a;
+    // Fils d'un lien regroupés par trajet ; `vers` : où ils arrivent.
+    let traced = |e: &Edge, ranks: Vec<usize>, vers: &Vers| -> Vec<Row> {
+        let mut out = Vec::new();
+        let mut groups: Vec<(crate::passage::Trace, Vec<usize>, Vec<usize>)> = Vec::new();
+        for r in ranks {
+            let t = b.trace_line(e.id, r);
+            let src_rank = t.first.map(|f| f.1).unwrap_or(0);
+            let key = (t.first.map(|f| f.0), t.chain.clone(), t.broken.clone());
+            match groups.iter_mut().find(|(g, ..)| (g.first.map(|f| f.0), g.chain.clone(), g.broken.clone()) == key) {
+                Some((_, rs, srs)) => {
+                    rs.push(r);
+                    srs.push(src_rank);
+                }
+                None => groups.push((t, vec![r], vec![src_rank])),
             }
-            (row, clash.contains(&e.id))
-        })
-        .collect();
-    rows.sort_by(|(a, _), (c, _)| (a[2].to_lowercase(), a[4].to_lowercase(), a[0].clone()).cmp(&(c[2].to_lowercase(), c[4].to_lowercase(), c[0].clone())));
-    let flagged = rows.iter().enumerate().filter(|(_, (_, f))| *f).map(|(i, _)| i).collect();
-    let cables: u32 = b.edges.iter().map(|e| e.quantity() as u32).sum();
-    let note = (!clash.is_empty()).then(|| "En rouge : un connecteur utilisé par plusieurs liens.".to_string());
+        }
+        for (t, rs, srs) in groups {
+            let (vers_name, port_vers, dangling_flag) = vers(&rs);
+            let here: Vec<u16> = rs.iter().filter_map(|r| e.ports_at(b.passage_at(e, false).is_none()).get(*r).copied()).collect();
+            let pairs: Vec<u16> = if b.passage_at(e, false).is_some() { rs.iter().filter_map(|r| e.ports_at(false).get(*r).copied()).collect() } else { here };
+            let (de, port_de) = match t.first.and_then(|(id, _)| b.edge(id)) {
+                Some(src) => {
+                    let ports = src.ports_at(false);
+                    let list: Vec<u16> = srs.iter().filter_map(|r| ports.get(*r).copied()).collect();
+                    let p = side_list(src.from, &list);
+                    (name(&src.from), if p.is_empty() { port_text_on(b, src, true) } else { p })
+                }
+                None => (format!("? ({})", t.broken.clone().unwrap_or_default()), String::new()),
+            };
+            out.push(Row {
+                repere: field(&t.chain, "repere"),
+                paires: crate::board::compress_ports(&pairs),
+                qty: rs.len() as u32,
+                de,
+                port_de,
+                vers: vers_name,
+                port_vers,
+                signal: label(&t.chain),
+                famille: field(&t.chain, "famille"),
+                cable: field(&t.chain, "cable"),
+                longueur: field(&t.chain, "longueur"),
+                flagged: t.broken.is_some() || dangling_flag || t.chain.iter().any(|id| clash.contains(id)),
+                broken: t.broken.is_some() || dangling_flag,
+            });
+        }
+        out
+    };
+    for e in &b.edges {
+        let from_passage = b.passage_at(e, false).is_some();
+        if let Some(p) = b.passage_at(e, true) {
+            // S'arrête sur un point ou un renvoi : seulement les fils qui
+            // n'en repartent pas (paires libres, renvoi sans entrée).
+            let dangling = b.dangling_lines(e.id);
+            if dangling.is_empty() {
+                continue;
+            }
+            let (what, alone) = match p.kind {
+                Kind::Eclatement => ("point d'éclatement : paires libres".to_string(), false),
+                _ if b.renvoi_partners(p.id).is_empty() => (format!("renvoi « {} » sans entrée", p.text.trim()), true),
+                _ => (format!("renvoi « {} » : lignes libres", p.text.trim()), false),
+            };
+            rows.extend(traced(e, dangling, &|_| (what.clone(), String::new(), alone)));
+            continue;
+        }
+        if from_passage {
+            let ranks: Vec<usize> = (0..e.quantity() as usize).collect();
+            let to_ports = e.ports_at(true);
+            let to_end = e.to;
+            let vers_name = name(&e.to);
+            let fallback = port_text_on(b, e, false);
+            rows.extend(traced(e, ranks, &|rs| {
+                let list: Vec<u16> = rs.iter().filter_map(|r| to_ports.get(*r).copied()).collect();
+                let p = side_list(to_end, &list);
+                (vers_name.clone(), if p.is_empty() { fallback.clone() } else { p }, false)
+            }));
+            continue;
+        }
+        // Lien ordinaire : une ligne, comme toujours.
+        let f = e.fiche.clone().unwrap_or_default();
+        rows.push(Row {
+            repere: f.get("repere").to_string(),
+            paires: String::new(),
+            qty: e.quantity() as u32,
+            de: name(&e.from),
+            port_de: port_text_on(b, e, true),
+            vers: name(&e.to),
+            port_vers: port_text_on(b, e, false),
+            signal: e.label.trim().to_string(),
+            famille: f.get("famille").to_string(),
+            cable: f.get("cable").to_string(),
+            longueur: f.get("longueur").to_string(),
+            flagged: clash.contains(&e.id),
+            broken: false,
+        });
+    }
+    let broken_any = rows.iter().any(|r| r.broken);
+    rows.sort_by_key(|r| (r.de.to_lowercase(), r.vers.to_lowercase(), r.repere.clone(), r.paires.clone()));
+    let flagged = rows.iter().enumerate().filter(|(_, r)| r.flagged).map(|(i, _)| i).collect();
+    let cables: u32 = rows.iter().map(|r| r.qty).sum();
+    let mut notes = Vec::new();
+    if !clash.is_empty() {
+        notes.push("En rouge : un connecteur utilisé par plusieurs liens.");
+    }
+    if broken_any {
+        notes.push("En rouge : un fil qu'on ne peut pas suivre jusqu'au bout (point d'éclatement ou renvoi incomplet).");
+    }
+    let note = (!notes.is_empty()).then(|| notes.join(" "));
+    let mut headers = vec!["Repère"];
+    if with_pairs {
+        headers.push("Paires");
+    }
+    headers.extend(["Qté", "De", "Port", "Vers", "Port", "Signal"]);
+    if with_family {
+        headers.push("Famille");
+    }
+    headers.extend(["Câble", "Longueur"]);
+    let n_rows = rows.len();
+    let qty_col = if with_pairs { 2 } else { 1 };
     Report {
         title: "Tableau des connexions",
         file_suffix: "connexions",
-        headers: if with_family {
-            vec!["Repère", "Qté", "De", "Port", "Vers", "Port", "Signal", "Famille", "Câble", "Longueur"]
-        } else {
-            vec!["Repère", "Qté", "De", "Port", "Vers", "Port", "Signal", "Câble", "Longueur"]
-        },
-        rows: rows.into_iter().map(|(r, _)| r).collect(),
-        total: (cables as usize > b.edges.len()).then(|| {
-            let mut t = vec![String::new(), cables.to_string(), "câbles".into()];
-            t.resize(if with_family { 10 } else { 9 }, String::new());
+        rows: rows
+            .into_iter()
+            .map(|r| {
+                let mut row = vec![r.repere];
+                if with_pairs {
+                    row.push(r.paires);
+                }
+                row.extend([r.qty.to_string(), r.de, r.port_de, r.vers, r.port_vers, r.signal]);
+                if with_family {
+                    row.push(r.famille);
+                }
+                row.extend([r.cable, r.longueur]);
+                row
+            })
+            .collect(),
+        total: (cables as usize > n_rows).then(|| {
+            let mut t = vec![String::new(); headers.len()];
+            t[qty_col] = cables.to_string();
+            t[qty_col + 1] = "câbles".into();
             t
         }),
+        headers,
         flagged,
-        numeric: vec![1],
+        numeric: vec![qty_col],
         note,
         empty: "Aucune flèche.",
     }

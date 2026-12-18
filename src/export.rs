@@ -247,7 +247,7 @@ pub fn to_svg(board: &Board, selection: &[Id], opts: Options, layout: Layout) ->
         let w = board.reglages.width(e.epaisseur);
         let fans = [crate::ports::fan(board, e, false), crate::ports::fan(board, e, true)];
         let path = &crate::ports::trim_to_fan(path, fans[0].as_ref(), fans[1].as_ref());
-        edge_svg(&mut s, path, c32(e.color), e.from.edge_id().is_some(), e.heads, e.dashed, w);
+        edge_svg(&mut s, path, c32(e.color), e.from.edge_id().is_some(), board.heads_of(e), e.dashed, w);
         let qty = e.quantity();
         let col = hex(c32(e.color));
         for (end, fan) in [e.from, e.to].into_iter().zip(&fans) {
@@ -274,7 +274,7 @@ pub fn to_svg(board: &Board, selection: &[Id], opts: Options, layout: Layout) ->
             }
         }
         if qty > 1
-            && let Some(m) = crate::ports::bus_mark(path)
+            && let Some(m) = crate::ports::edge_bus_mark(board, e, path)
         {
             let _ = write!(s, r#"<path d="M{:.2},{:.2} L{:.2},{:.2}" stroke="{col}" stroke-width="{:.2}" stroke-linecap="round"/>"#, m.a.x, m.a.y, m.b.x, m.b.y, w * 1.3);
             let g = layout(LayoutJob::simple_singleline(qty.to_string(), FontId::new(text::FICHE_SIZE, crate::fonts::FontChoice::Inter.family(true, false)), c32(e.color)));
@@ -490,6 +490,25 @@ fn node_svg(s: &mut String, board: &Board, n: &Node, index: usize, layout: Layou
             return;
         }
         Kind::Text => {}
+        Kind::Eclatement => {
+            let c = r.center();
+            let _ = write!(s, r##"<circle cx="{:.2}" cy="{:.2}" r="{:.2}" fill="{}" stroke="#ffffff" stroke-width="1.2"/>"##, c.x, c.y, r.width() / 2.0, paint(c32(n.color)));
+            return;
+        }
+        Kind::Renvoi => {
+            let hint = board.renvoi_hint(n.id);
+            let alone = hint.as_ref().is_some_and(|h| h.1);
+            let mut fill = n.color;
+            fill[3] = 55;
+            let d: Vec<String> = crate::passage::renvoi_outline(r, n.entree).iter().enumerate().map(|(i, p)| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { " L" }, p.x, p.y)).collect();
+            let stroke = if alone { spaint(text::ERROR_RED) } else { spaint(darker(n.color)) };
+            let _ = write!(s, r#"<path d="{} Z" fill="{}" stroke="{stroke}" stroke-width="{:.1}" stroke-linejoin="round"/>"#, d.concat(), paint(c32(fill)), if alone { 2.0 } else { 1.6 });
+            if let Some((t, warn)) = hint {
+                let col = if warn { text::ERROR_RED } else { Color32::from_gray(105) };
+                let g = layout(LayoutJob::simple_singleline(t, FontId::new(text::FICHE_SIZE, crate::fonts::FontChoice::Inter.family(false, false)), col));
+                galley_svg(s, &g, pos2(r.center().x - g.size().x / 2.0, r.max.y + 2.0), col, &FontSpec::label_sized(text::FICHE_SIZE));
+            }
+        }
     }
     if !n.kind.has_text() || n.text.trim().is_empty() {
         return;
@@ -595,7 +614,7 @@ fn table_svg(s: &mut String, n: &Node, index: usize, layout: Layout) {
 }
 
 /// Tracé d'une flèche : ligne à coudes arrondis et pointe ouverte.
-fn edge_svg(s: &mut String, pts: &[Pos2], color: Color32, branch: bool, heads: crate::board::Heads, dashed: bool, w: f32) {
+fn edge_svg(s: &mut String, pts: &[Pos2], color: Color32, branch: bool, heads: (bool, bool), dashed: bool, w: f32) {
     if pts.len() < 2 {
         return;
     }
@@ -617,10 +636,10 @@ fn edge_svg(s: &mut String, pts: &[Pos2], color: Color32, branch: bool, heads: c
     let col = hex(color);
     let dash = if dashed { format!(r#" stroke-dasharray="{:.1} {:.1}""#, 3.5 * w + 3.0, 2.5 * w + 3.0) } else { String::new() };
     let _ = write!(s, r#"<path d="{d}" fill="none" stroke="{col}" stroke-width="{w:.2}" stroke-linecap="round" stroke-linejoin="round"{dash}/>"#);
-    if heads != crate::board::Heads::None {
+    if heads.1 {
         chevron_svg(s, pts[pts.len() - 2], tip, &col, w);
     }
-    if heads == crate::board::Heads::Both && !branch {
+    if heads.0 {
         chevron_svg(s, pts[1], pts[0], &col, w);
     }
     if branch {

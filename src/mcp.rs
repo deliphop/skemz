@@ -199,7 +199,7 @@ fn tools() -> Value {
         {
             "name": "schema_lire",
             "title": "Lire un schéma",
-            "description": "Décrit un schéma : blocs (identifiant, sorte, texte, position, taille, couleur, fiche), flèches (de, vers, étiquette, fiche), contenu des tableaux et alertes réseau.",
+            "description": "Décrit un schéma : blocs (identifiant, sorte, texte, position, taille, couleur, fiche ; lignes et sens des points d'éclatement et des renvois), flèches (de, vers, étiquette, fiche), contenu des tableaux, alertes réseau, et trajets : chaque fil suivi à travers les points d'éclatement et les renvois, de l'appareil d'où il part à celui où il arrive (« MP1 · paires 9-12 · 4 fils : Patch OUT 9-12 → Ampli IN 1-4 »).",
             "inputSchema": {"type": "object", "properties": {"fichier": fichier}, "required": ["fichier"]},
             "annotations": {"readOnlyHint": true}
         },
@@ -219,12 +219,14 @@ fn tools() -> Value {
         {
             "name": "bloc_ajouter",
             "title": "Ajouter un bloc",
-            "description": "Ajoute un post-it, un rectangle, une ellipse ou un texte. fond=true pour une zone de fond (« Régie », « Plateau ») sur laquelle on pose des objets : on ne peut pas y accrocher de lien et les liens la traversent ; la poser avant les objets ou l'envoyer à l'arrière-plan. Renvoie son identifiant.",
+            "description": "Ajoute un post-it, un rectangle, une ellipse ou un texte. fond=true pour une zone de fond (« Régie », « Plateau ») sur laquelle on pose des objets : on ne peut pas y accrocher de lien et les liens la traversent ; la poser avant les objets ou l'envoyer à l'arrière-plan. Aussi : eclatement (point où les paires d'un multi partent en branches vers plusieurs machines ; lignes = nombre de paires) et renvoi (étiquette de renvoi : texte = son nom ; le câble s'arrête à l'étiquette de sortie et reprend, sans trait entre les deux, à l'étiquette d'entrée du même nom, entree=true). Sans lignes, ils prennent le nombre de câbles du premier lien qui y arrive. Le plus simple reste de couper un lien existant (modifier : diviser, renvoi). Renvoie son identifiant.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "fichier": fichier,
-                "sorte": {"type": "string", "enum": ["postit", "rectangle", "ellipse", "texte"]},
+                "sorte": {"type": "string", "enum": ["postit", "rectangle", "ellipse", "texte", "eclatement", "renvoi"]},
                 "texte": {"type": "string"},
                 "fond": {"type": "boolean"},
+                "entree": {"type": "boolean", "description": "renvoi : étiquette d'entrée (le câble reprend ici) ; sinon de sortie (il s'arrête ici)."},
+                "lignes": {"type": "integer", "minimum": 1, "maximum": 999, "description": "eclatement, renvoi : nombre de paires (lignes)."},
                 "couleur": couleur,
                 "largeur": {"type": "number"},
                 "hauteur": {"type": "number"}
@@ -244,13 +246,13 @@ fn tools() -> Value {
         {
             "name": "relier",
             "title": "Relier deux blocs",
-            "description": "Trace un lien d'un bloc vers un autre ; le tracé évite les autres blocs. etiquette = texte sur le lien (type de signal, câble…). pointes : fin (flèche, par défaut : le signal va de 'de' vers 'vers'), deux (dans les deux sens), aucune (lien sans sens : réseau Ethernet, alimentation, intercom…). pointilles = trait en pointillés (sans fil, secours). Si un objet a des connecteurs (fiche : entrees, sorties, ports réseau), le lien s'accroche à la première sortie libre de 'de' et à la première entrée libre de 'vers', ou aux connecteurs donnés ; entre un appareil et un switch (un objet qui n'a que des ports réseau), il va de port réseau à port réseau, sans pointe. Renvoie l'identifiant du lien.",
+            "description": "Trace un lien d'un bloc vers un autre ; le tracé évite les autres blocs. etiquette = texte sur le lien (type de signal, câble…). pointes : fin (flèche, par défaut : le signal va de 'de' vers 'vers'), deux (dans les deux sens), aucune (lien sans sens : réseau Ethernet, alimentation, intercom…). pointilles = trait en pointillés (sans fil, secours). Si un objet a des connecteurs (fiche : entrees, sorties, ports réseau), le lien s'accroche à la première sortie libre de 'de' et à la première entrée libre de 'vers', ou aux connecteurs donnés ; entre un appareil et un switch (un objet qui n'a que des ports réseau), il va de port réseau à port réseau, sans pointe. 'de' ou 'vers' peut être un point d'éclatement ou une étiquette de renvoi (voir modifier : diviser, renvoi) : le lien est alors une branche du même câble (même famille, même couleur) ; il prend les paires données par port_depart / port_arrivee (« 9-12 », retirées des autres branches, leur nombre fait la quantité), sinon les paires libres. Un câble arrive sur l'étiquette de sortie d'un renvoi et repart de son étiquette d'entrée. Renvoie l'identifiant du lien.",
             "inputSchema": {"type": "object", "properties": {"fichier": fichier, "de": id, "vers": id, "etiquette": {"type": "string"}, "pointes": pointes, "pointilles": {"type": "boolean"}, "epaisseur": epaisseur, "quantite": {"type": "integer", "minimum": 1, "description": "Nombre de câbles que représente ce lien (ex. 10 pour un multipaire) : un seul trait barré et numéroté."}, "port_depart": port, "port_arrivee": port}, "required": ["fichier", "de", "vers"]}
         },
         {
             "name": "modifier",
             "title": "Modifier un bloc ou une flèche",
-"description": "Change le texte, la couleur, la position, la taille, l'opacité (0 à 100), l'ordre des calques ou fond (zone de fond : pas de lien accroché, les liens la traversent) d'un bloc ; remplacer_par = nom d'un objet de la bibliothèque (ou « rectangle ») : change l'apparence de l'objet en gardant ses liens, sa fiche et ses connecteurs ; pour un lien : etiquette, pointes, pointilles, epaisseur, inverser (échange départ et arrivée), port_depart / port_arrivee (n° du connecteur de sortie / d'entrée, à partir de 1), numeroter (lien de plusieurs câbles : numéro de chaque fil aux deux bouts, en peigne), position_etiquette (0 = au départ, 1 = à l'arrivée, 0.5 = au milieu).",
+"description": "Change le texte, la couleur, la position, la taille, l'opacité (0 à 100), l'ordre des calques ou fond (zone de fond : pas de lien accroché, les liens la traversent) d'un bloc ; remplacer_par = nom d'un objet de la bibliothèque (ou « rectangle ») : change l'apparence de l'objet en gardant ses liens, sa fiche et ses connecteurs ; pour un lien : etiquette, pointes, pointilles, epaisseur, inverser (échange départ et arrivée), port_depart / port_arrivee (n° du connecteur de sortie / d'entrée, à partir de 1 ; sur un point d'éclatement ou un renvoi : les paires, « 9-12 »), numeroter (lien de plusieurs câbles : numéro de chaque fil aux deux bouts, en peigne ; pour tout le câble), position_etiquette (0 = au départ, 1 = à l'arrivée, 0.5 = au milieu). Couper un lien : diviser = arrivee (pieuvre : un point d'éclatement près de l'arrivée ; relier ensuite ce point à d'autres machines avec port_depart = leurs paires, ex. « 9-12 ») ou depart (plusieurs câbles se rassemblent en un multi : relier d'autres sources au point avec port_arrivee = leurs paires) ; renvoi = nom (vide : le repère du lien) : le lien s'arrête sur une étiquette de sortie et reprend plus loin sur une étiquette d'entrée du même nom, sans trait entre les deux (pour alléger un schéma chargé ; placer ensuite les étiquettes avec x / y). Point d'éclatement ou étiquette de renvoi : lignes (nombre de paires), texte (nom du renvoi : ses autres étiquettes suivent), sens (sortie / entree, seulement sans lien), recoudre = true (retire le point ou le renvoi et recoud le lien, s'il n'en coupe qu'un).",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "id": id,
@@ -263,6 +265,11 @@ fn tools() -> Value {
                 "inverser": {"type": "boolean"},
                 "numeroter": {"type": "boolean"},
                 "position_etiquette": {"type": "number", "minimum": 0, "maximum": 1},
+                "diviser": {"type": "string", "enum": ["arrivee", "depart"]},
+                "renvoi": {"type": "string", "description": "nom du renvoi (vide : le repère du lien)"},
+                "lignes": {"type": "integer", "minimum": 1, "maximum": 999},
+                "sens": {"type": "string", "enum": ["sortie", "entree"]},
+                "recoudre": {"type": "boolean"},
                 "fond": {"type": "boolean"},
                 "port_depart": port,
                 "port_arrivee": port,
@@ -278,7 +285,7 @@ fn tools() -> Value {
         {
             "name": "fiche_modifier",
             "title": "Remplir la fiche d'un objet ou d'une flèche",
-            "description": "Fiche d'un objet : nom, fabricant, modele, emplacement, entrees / sorties (nombre de connecteurs numérotés, dessinés à gauche / à droite ; l'objet s'agrandit s'il le faut), ports_reseau (prises réseau dessinées en haut ; vide = une par carte réseau), serie, prix (CHF HT), notes. Réseau : un appareil a une ou plusieurs cartes réseau (Dante primaire et secondaire, contrôle…). cartes = liste qui REMPLACE toutes les cartes, chacune {nom, reseau (nom du réseau : une IP n'est en double qu'à l'intérieur d'un même réseau), ip, masque (255.255.255.0 ou /24), passerelle, dns (adresses séparées par des virgules), vlan, mac, ports (n° TCP/UDP : « 53000/udp, 80/tcp »), afficher: [clés montrées sur le schéma]} ; cartes = [] retire toutes les cartes. Raccourci pour une seule carte : ip, masque, passerelle, dns, vlan, mac dans champs / afficher / masquer s'appliquent à la carte 1. Fiche d'une flèche : famille (une des familles de câbles du schéma, voir reglages_schema : Vidéo, Son primaire, Son secondaire, Réseau, DMX, Alimentation… ; donne la couleur du lien), quantite (nombre de câbles), port_depart, port_arrivee (texte libre, sinon le connecteur où le lien est accroché ; sur un objet à connecteurs, une liste de numéros « 1-4, 7, 9-13 » branche les câbles sur ces connecteurs-là, autant que de câbles, dessinés en éventail), cable, longueur, repere, notes. champs = {cle: valeur} (valeur vide = effacer). afficher / masquer = clés à montrer ou non sur le schéma. Les valeurs mal formées (IP, masque, MAC, prix) sont refusées. Renvoie la fiche et les alertes réseau (IP en double, passerelle hors réseau).",
+            "description": "Fiche d'un objet : nom, fabricant, modele, emplacement, entrees / sorties (nombre de connecteurs numérotés, dessinés à gauche / à droite ; l'objet s'agrandit s'il le faut), ports_reseau (prises réseau dessinées en haut ; vide = une par carte réseau), serie, prix (CHF HT), notes. Réseau : un appareil a une ou plusieurs cartes réseau (Dante primaire et secondaire, contrôle…). cartes = liste qui REMPLACE toutes les cartes, chacune {nom, reseau (nom du réseau : une IP n'est en double qu'à l'intérieur d'un même réseau), ip, masque (255.255.255.0 ou /24), passerelle, dns (adresses séparées par des virgules), vlan, mac, ports (n° TCP/UDP : « 53000/udp, 80/tcp »), afficher: [clés montrées sur le schéma]} ; cartes = [] retire toutes les cartes. Raccourci pour une seule carte : ip, masque, passerelle, dns, vlan, mac dans champs / afficher / masquer s'appliquent à la carte 1. Fiche d'une flèche : famille (une des familles de câbles du schéma, voir reglages_schema : Vidéo, Son primaire, Son secondaire, Réseau, DMX, Alimentation… ; donne la couleur du lien), quantite (nombre de câbles), port_depart, port_arrivee (texte libre, sinon le connecteur où le lien est accroché ; sur un objet à connecteurs, une liste de numéros « 1-4, 7, 9-13 » branche les câbles sur ces connecteurs-là, autant que de câbles, dessinés en éventail ; sur un point d'éclatement ou un renvoi, les paires « 9-12 », retirées des autres branches, et leur nombre fait la quantité), cable, longueur, repere, notes. La famille s'applique à tout le câble (branches d'une pieuvre, morceaux d'un renvoi). Un point d'éclatement ou un renvoi n'a pas de fiche. champs = {cle: valeur} (valeur vide = effacer). afficher / masquer = clés à montrer ou non sur le schéma. Les valeurs mal formées (IP, masque, MAC, prix) sont refusées. Renvoie la fiche et les alertes réseau (IP en double, passerelle hors réseau).",
             "inputSchema": {"type": "object", "properties": {
                 "fichier": fichier,
                 "id": id,
@@ -315,7 +322,7 @@ fn tools() -> Value {
         {
             "name": "supprimer",
             "title": "Supprimer",
-            "description": "Supprime des blocs (et leurs flèches) ou des flèches.",
+            "description": "Supprime des blocs (et leurs flèches) ou des flèches. Pour retirer un point d'éclatement ou un renvoi en gardant le lien : modifier avec recoudre = true.",
             "inputSchema": {"type": "object", "properties": {"fichier": fichier, "ids": {"type": "array", "items": {"type": "integer"}}}, "required": ["fichier", "ids"]},
             "annotations": {"destructiveHint": true}
         },
@@ -415,6 +422,8 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::Text => "texte",
         Kind::Image => "image",
         Kind::Table => "tableau",
+        Kind::Eclatement => "eclatement",
+        Kind::Renvoi => "renvoi",
     }
 }
 
@@ -473,6 +482,15 @@ fn schema_lire(a: &Value) -> Result<String, String> {
             if !n.opacity.is_opaque() {
                 v["opacite"] = json!({"fond": (n.opacity.fill * 100.0).round(), "contour": (n.opacity.stroke * 100.0).round(), "texte": (n.opacity.text * 100.0).round()});
             }
+            if n.kind.is_passage() {
+                v["lignes"] = json!(n.lignes);
+                if n.kind == Kind::Renvoi {
+                    v["sens"] = json!(if n.entree { "entree" } else { "sortie" });
+                    if let Some((h, true)) = b.renvoi_hint(n.id) {
+                        v["alerte"] = json!(h);
+                    }
+                }
+            }
             v
         })
         .collect();
@@ -524,7 +542,40 @@ fn schema_lire(a: &Value) -> Result<String, String> {
     if !alerts.is_empty() {
         out["alertes_reseau"] = json!(alerts);
     }
+    let paths = trajets(&b);
+    if !paths.is_empty() {
+        out["trajets"] = json!(paths);
+    }
     Ok(serde_json::to_string_pretty(&out).unwrap_or_default())
+}
+
+/// Fils suivis à travers les points d'éclatement et les renvois, comme le
+/// tableau des connexions (vide s'il n'y en a pas).
+fn trajets(b: &Board) -> Vec<String> {
+    let rep = fiche::connections(b);
+    let col = |name: &str| rep.headers.iter().position(|h| *h == name);
+    let (Some(de), Some(pa), Some(qt)) = (col("De"), col("Paires"), col("Qté")) else { return Vec::new() };
+    rep.rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let get = |k: usize| r.get(k).map(|v| v.trim()).unwrap_or("");
+            let both = |a: &str, p: &str| if p.is_empty() { a.to_string() } else { format!("{a} {p}") };
+            let mut t = String::new();
+            if !get(0).is_empty() {
+                t.push_str(&format!("{} · ", get(0)));
+            }
+            if !get(pa).is_empty() {
+                t.push_str(&format!("paires {} · ", get(pa)));
+            }
+            let n = get(qt);
+            t.push_str(&format!("{n} {} : {} → {}", if n == "1" { "fil" } else { "fils" }, both(get(de), get(de + 1)), both(get(de + 2), get(de + 3))));
+            if rep.flagged.contains(&i) {
+                t.push_str(" (à vérifier)");
+            }
+            t
+        })
+        .collect()
 }
 
 fn library_items() -> (PathBuf, Vec<library::Item>) {
@@ -620,6 +671,8 @@ fn bloc_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
         "rectangle" => Kind::Rect,
         "ellipse" => Kind::Ellipse,
         "texte" => Kind::Text,
+        "eclatement" | "éclatement" => return passage_ajouter(b, Kind::Eclatement, a),
+        "renvoi" => return passage_ajouter(b, Kind::Renvoi, a),
         o => return Err(format!("Sorte inconnue : {o}")),
     };
     let d = kind.default_size();
@@ -634,6 +687,58 @@ fn bloc_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
         b.reorder(&[id], Order::Back);
     }
     Ok(format!("Bloc {} ajouté : id {id}", kind_name(kind)))
+}
+
+/// Nombre de lignes demandé (1 à 999).
+fn lignes_arg(a: &Value) -> Result<Option<u16>, String> {
+    match a.get("lignes") {
+        None => Ok(None),
+        Some(v) => v.as_u64().filter(|n| (1..=999).contains(n)).map(|n| Some(n as u16)).ok_or_else(|| "lignes : de 1 à 999".to_string()),
+    }
+}
+
+/// Point d'éclatement ou étiquette de renvoi posés seuls.
+fn passage_ajouter(b: &mut Board, kind: Kind, a: &Value) -> Result<String, String> {
+    for k in ["largeur", "hauteur", "fond"] {
+        if a.get(k).is_some() {
+            return Err(format!("{k} : pas pour un point d'éclatement ou une étiquette de renvoi (sa taille suit son nom)"));
+        }
+    }
+    let lignes = lignes_arg(a)?;
+    if kind == Kind::Eclatement {
+        if s(a, "texte").is_some_and(|t| !t.trim().is_empty()) {
+            return Err("Un point d'éclatement n'a pas de texte (le nom du câble est sur ses liens : repere)".into());
+        }
+        let color = color_arg(a)?.unwrap_or(crate::app::DEFAULT_TEXT_COLOR);
+        let rect = place(b, a, vec2(crate::board::ECLATEMENT_SIZE, crate::board::ECLATEMENT_SIZE))?;
+        let id = b.add_node(kind, rect, color);
+        b.node_mut(id).expect("vient d'être créé").lignes = lignes.unwrap_or(0);
+        return Ok(format!("Point d'éclatement ajouté : id {id}"));
+    }
+    let name = s(a, "texte").map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| b.free_renvoi_name(""));
+    let entree = a.get("entree").and_then(Value::as_bool).unwrap_or(false);
+    // Une étiquette de plus pour un renvoi qui existe : sa couleur et ses lignes.
+    let same = b.renvoi_tags(&name).first().map(|t| (t.color, t.lignes));
+    let color = color_arg(a)?.or(same.map(|s| s.0)).unwrap_or(crate::app::DEFAULT_TEXT_COLOR);
+    let rect = place(b, a, crate::passage::renvoi_size(&name))?;
+    let id = b.add_node(kind, rect, color);
+    let n = b.node_mut(id).expect("vient d'être créée");
+    n.text = name.clone();
+    n.entree = entree;
+    n.style.bold = true;
+    n.lignes = same.map_or(0, |s| s.1);
+    if let Some(l) = lignes {
+        let used = b.lines_in_use(id);
+        if l < used {
+            return Err(format!("lignes : des liens du renvoi « {name} » sont branchés jusqu'à la ligne {used}"));
+        }
+        b.set_lignes(id, l);
+    }
+    let mut msg = format!("Étiquette {} du renvoi « {name} » ajoutée : id {id}", if entree { "d'entrée" } else { "de sortie" });
+    if b.renvoi_partners(id).is_empty() {
+        msg.push_str(&format!(" ; il lui faut une étiquette {} du même nom", if entree { "de sortie" } else { "d'entrée" }));
+    }
+    Ok(msg)
 }
 
 fn tableau_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
@@ -757,16 +862,31 @@ fn relier(b: &mut Board, a: &Value) -> Result<String, String> {
     if from == to {
         return Err("Une flèche relie deux blocs différents".into());
     }
+    if let Some(msg) = b.passage_direction_error(End::Node(from), End::Node(to)) {
+        return Err(msg);
+    }
     let asked = heads_arg(a)?;
-    let heads = asked.unwrap_or_default();
-    let id = b.add_edge(End::Node(from), End::Node(to), crate::app::DEFAULT_TEXT_COLOR, EdgeStyle::Elbow);
+    // Branche d'un point d'éclatement ou d'un renvoi : même câble que celui
+    // qui y arrive (allure, famille, couleur).
+    let parent = [from, to].into_iter().find(|id| b.is_passage(*id)).and_then(|p| b.cable_parent(p)).and_then(|p| b.edge(p)).cloned();
+    let heads = asked.or(parent.as_ref().map(|p| p.heads)).unwrap_or_default();
+    let family = parent.as_ref().and_then(|p| p.fiche.as_ref()).map(|f| f.get("famille").to_string()).filter(|f| b.reglages.famille(f).is_some());
+    let color = parent.as_ref().map_or(crate::app::DEFAULT_TEXT_COLOR, |p| p.color);
+    let width = width_arg(a)?;
+    let id = b.add_edge(End::Node(from), End::Node(to), color, EdgeStyle::Elbow);
     let e = b.edge_mut(id).expect("vient d'être créé");
     if let Some(l) = s(a, "etiquette") {
         e.label = l.to_string();
     }
     e.heads = heads;
-    e.dashed = a.get("pointilles").and_then(Value::as_bool).unwrap_or(false);
-    e.epaisseur = width_arg(a)?.flatten();
+    e.dashed = a.get("pointilles").and_then(Value::as_bool).unwrap_or(parent.as_ref().is_some_and(|p| p.dashed));
+    e.epaisseur = match width {
+        Some(w) => w,
+        None => parent.as_ref().and_then(|p| p.epaisseur),
+    };
+    if let Some(fam) = family {
+        e.fiche.get_or_insert_with(Fiche::default).set("famille", &fam);
+    }
     if let Some(q) = a.get("quantite").and_then(Value::as_u64).filter(|q| *q > 1) {
         e.fiche.get_or_insert_with(Fiche::default).set("quantite", &q.min(999).to_string());
     }
@@ -782,7 +902,23 @@ fn relier(b: &mut Board, a: &Value) -> Result<String, String> {
         Heads::Both => "↔",
         Heads::None => "—",
     };
-    Ok(format!("Lien {from} {sign} {to} : id {id}"))
+    Ok(format!("Lien {from} {sign} {to} : id {id}{}", passage_ends(b, id)))
+}
+
+/// « ; départ : paires 9-12 » pour les bouts d'un lien posés sur un point
+/// d'éclatement ou un renvoi (« paires à choisir » : à donner avec port_depart).
+fn passage_ends(b: &Board, id: Id) -> String {
+    let Some(e) = b.edge(id) else { return String::new() };
+    let mut out = String::new();
+    for (to, what) in [(false, "départ"), (true, "arrivée")] {
+        if b.passage_at(e, to).is_some() {
+            out.push_str(&format!(" ; {what} : {}", b.end_label(e, to).unwrap_or_default()));
+            if e.ports_at(to).is_empty() {
+                out.push_str(&format!(" (plus de paire libre : les donner avec {} = « 9-12 », elles sont retirées des autres branches)", if to { "port_arrivee" } else { "port_depart" }));
+            }
+        }
+    }
+    out
 }
 
 /// Accroche les bouts d'un lien aux connecteurs demandés (n° à partir de 1).
@@ -790,6 +926,26 @@ fn set_ports(b: &mut Board, edge: Id, a: &Value) -> Result<(), String> {
     for (key, start) in [("port_depart", true), ("port_arrivee", false)] {
         let Some(v) = a.get(key) else { continue };
         let e = b.edge(edge).expect("vérifié");
+        // Sur un point d'éclatement ou un renvoi : des paires, comme dans la
+        // fiche du lien (retirées des autres branches).
+        if b.passage_at(e, !start).is_some() {
+            let q = e.quantity() as u64;
+            let text = match (v.as_u64(), v.as_str()) {
+                (Some(0), _) => return Err(format!("{key} : paires à partir de 1")),
+                (Some(n), _) if q > 1 => format!("{n}-{}", n + q - 1),
+                (Some(n), _) => n.to_string(),
+                (None, Some(t)) => t.trim().to_string(),
+                _ => return Err(format!("{key} : n° de paire ou liste « 9-12 »")),
+            };
+            if crate::board::parse_port_list(crate::board::strip_line_word(&text))?.is_none() {
+                return Err(format!("{key} : sur un point d'éclatement ou un renvoi, des n° de paires : « 9-12 », « 1-4, 7 »"));
+            }
+            if let Some(e) = b.edge_mut(edge) {
+                e.fiche.get_or_insert_with(Fiche::default).set(key, &text);
+            }
+            b.apply_port_lists(edge)?;
+            continue;
+        }
         let end = if start { e.from } else { e.to };
         let node = end.node_id().ok_or_else(|| format!("{key} : ce bout n'est pas sur un objet"))?;
         let p = b.port_counts(node);
@@ -858,9 +1014,6 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         if let Some(d) = a.get("pointilles").and_then(Value::as_bool) {
             e.dashed = d;
         }
-        if let Some(d) = a.get("numeroter").and_then(Value::as_bool) {
-            e.numeroter = d;
-        }
         if let Some(t) = a.get("position_etiquette").and_then(Value::as_f64) {
             if !(0.0..=1.0).contains(&t) {
                 return Err("position_etiquette va de 0 (départ) à 1 (arrivée)".into());
@@ -870,11 +1023,106 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         if let Some(w) = width_arg(a)? {
             e.epaisseur = w;
         }
-        if a.get("inverser").and_then(Value::as_bool) == Some(true) && !b.reverse_edge(id) {
-            return Err("Un embranchement ne peut pas être inversé".into());
+        // Tout le câble : tronc et branches, morceaux d'un renvoi.
+        if let Some(d) = a.get("numeroter").and_then(Value::as_bool) {
+            for c in b.cable_edges(id) {
+                if let Some(e) = b.edge_mut(c) {
+                    e.numeroter = d;
+                }
+            }
+        }
+        let on_passage = b.edge(id).is_some_and(|e| b.passage_at(e, false).is_some() || b.passage_at(e, true).is_some());
+        if a.get("inverser").and_then(Value::as_bool) == Some(true) {
+            if on_passage {
+                return Err("Un lien branché sur un point d'éclatement ou un renvoi garde son sens".into());
+            }
+            if !b.reverse_edge(id) {
+                return Err("Un embranchement ne peut pas être inversé".into());
+            }
         }
         set_ports(b, id, a)?;
-        return Ok(format!("Lien {id} modifié"));
+        let mut msg = format!("Lien {id} modifié{}", passage_ends(b, id));
+        if a.get("diviser").is_some() && a.get("renvoi").is_some() {
+            return Err("diviser ou renvoi, pas les deux à la fois".into());
+        }
+        if let Some(w) = a.get("diviser") {
+            let at_start = match w.as_str() {
+                Some("arrivee" | "arrivée") => false,
+                Some("depart" | "départ") => true,
+                _ => return Err("diviser : arrivee ou depart".into()),
+            };
+            if b.edge(id).is_some_and(|e| e.quantity() < 2) {
+                return Err("diviser : seulement un lien de plusieurs câbles (quantite > 1)".into());
+            }
+            let (dot, piece) = b.split_edge(id, at_start).ok_or("Un embranchement ne peut pas être coupé")?;
+            msg = if at_start {
+                format!("Point d'éclatement id {dot} posé près du départ : le lien {piece} y amène toutes les paires, le lien {id} en part. Relier d'autres sources au point avec port_arrivee = leurs paires (ex. « 9-12 ») : elles sont retirées du lien {piece}.")
+            } else {
+                format!("Point d'éclatement id {dot} posé près de l'arrivée : la branche {piece} porte toutes les paires. Relier le point à d'autres machines avec port_depart = leurs paires (ex. « 9-12 ») : elles sont retirées de la branche {piece}.")
+            };
+        }
+        if let Some(name) = a.get("renvoi") {
+            let name = name.as_str().ok_or("renvoi : nom attendu")?.trim().to_string();
+            let wanted = if name.is_empty() { b.edge(id).and_then(|e| e.fiche.as_ref()).map(|f| f.get("repere").to_string()).unwrap_or_default() } else { name };
+            let (sortie, entree, piece) = b.renvoi_edge(id, &wanted).ok_or("Un embranchement ne peut pas être coupé")?;
+            let got = b.node(sortie).map(|n| n.text.clone()).unwrap_or_default();
+            msg = format!("Renvoi « {got} » : étiquette de sortie id {sortie}, d'entrée id {entree} ; le câble reprend par le lien {piece}. Placer les étiquettes avec x / y.");
+            if !wanted.trim().is_empty() && name_differs(&wanted, &got) {
+                msg.push_str(&format!(" (« {} » était déjà pris)", wanted.trim()));
+            }
+        }
+        return Ok(msg);
+    }
+    // Point d'éclatement, étiquette de renvoi : leurs propres réglages ; leur
+    // taille ne se règle pas (une étiquette suit la longueur de son nom).
+    let passage = b.is_passage(id);
+    let old_name = b.node(id).map(|n| n.text.clone()).unwrap_or_default();
+    let mut notes: Vec<String> = Vec::new();
+    if passage {
+        for k in ["largeur", "hauteur", "fond"] {
+            if a.get(k).is_some() {
+                return Err(format!("{k} : pas pour un point d'éclatement ou une étiquette de renvoi (sa taille suit son nom)"));
+            }
+        }
+        if a.get("recoudre").and_then(Value::as_bool) == Some(true) {
+            let e = b.rejoin(id)?;
+            return Ok(format!("Lien recousu : id {e}"));
+        }
+        let renvoi = b.node(id).is_some_and(|n| n.kind == Kind::Renvoi);
+        if let Some(v) = a.get("sens") {
+            let entree = match v.as_str() {
+                Some("entree" | "entrée") => true,
+                Some("sortie") => false,
+                _ => return Err("sens : sortie ou entree".into()),
+            };
+            if !renvoi {
+                return Err("sens : seulement pour une étiquette de renvoi".into());
+            }
+            if b.node(id).is_some_and(|n| n.entree != entree) {
+                if b.edges.iter().any(|e| e.from.node_id() == Some(id) || e.to.node_id() == Some(id)) {
+                    return Err("sens : retirer d'abord les liens de cette étiquette".into());
+                }
+                if let Some(n) = b.node_mut(id) {
+                    n.entree = entree;
+                }
+            }
+        }
+        if let Some(l) = lignes_arg(a)? {
+            let used = b.lines_in_use(id);
+            if l < used {
+                return Err(format!("lignes : des liens sont branchés jusqu'à la paire {used} (les retirer d'abord)"));
+            }
+            b.set_lignes(id, l);
+        }
+        if !renvoi && s(a, "texte").is_some_and(|t| !t.trim().is_empty()) {
+            return Err("Un point d'éclatement n'a pas de texte (le nom du câble est sur ses liens : repere)".into());
+        }
+    } else {
+        for k in ["lignes", "sens", "recoudre"] {
+            if a.get(k).is_some() {
+                return Err(format!("{k} : seulement pour un point d'éclatement ou une étiquette de renvoi"));
+            }
+        }
     }
     let color = color_arg(a)?;
     if let Some(what) = s(a, "remplacer_par") {
@@ -913,7 +1161,7 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         n.fond = v && n.kind != Kind::Text;
     }
     let (x, y) = (f(a, "x").unwrap_or(n.rect.min.x), f(a, "y").unwrap_or(n.rect.min.y));
-    let (w, h) = (f(a, "largeur").unwrap_or(n.rect.width()).max(20.0), f(a, "hauteur").unwrap_or(n.rect.height()).max(20.0));
+    let (w, h) = if passage { (n.rect.width(), n.rect.height()) } else { (f(a, "largeur").unwrap_or(n.rect.width()).max(20.0), f(a, "hauteur").unwrap_or(n.rect.height()).max(20.0)) };
     n.rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
     if let Some(t) = &mut n.table {
         // Un tableau prend la largeur demandée en élargissant ses colonnes.
@@ -938,7 +1186,27 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
         };
         b.reorder(&[id], order);
     }
-    Ok(format!("Bloc {id} modifié"))
+    // Renvoi renommé : ses autres étiquettes suivent (voir Board::rename_tag).
+    if b.node(id).is_some_and(|n| n.kind == Kind::Renvoi)
+        && let Some(t) = s(a, "texte")
+    {
+        if t.trim().is_empty() {
+            return Err("texte : un renvoi a un nom".into());
+        }
+        if let Some(m) = b.rename_tag(id, &old_name, t) {
+            notes.push(m);
+        }
+    }
+    let mut msg = format!("Bloc {id} modifié");
+    for n in notes {
+        msg.push_str(&format!(" ; {n}"));
+    }
+    Ok(msg)
+}
+
+/// Deux noms de renvoi différents (sans compter majuscules et espaces).
+fn name_differs(a: &str, b: &str) -> bool {
+    crate::passage::name_key(a) != crate::passage::name_key(b)
 }
 
 fn fiche_json(f: &Fiche) -> Value {
@@ -957,6 +1225,9 @@ fn fiche_modifier(b: &mut Board, a: &Value) -> Result<String, String> {
     let is_node = b.node(id).is_some();
     if !is_node && b.edge(id).is_none() {
         return Err(format!("Aucun bloc ni flèche {id}"));
+    }
+    if b.is_passage(id) {
+        return Err("Un point d'éclatement ou un renvoi n'a pas de fiche : celle du câble est sur ses liens".into());
     }
     let defs = if is_node { fiche::NODE_FIELDS } else { fiche::EDGE_FIELDS };
     let mut f = if is_node { b.node(id).and_then(|n| n.fiche.clone()) } else { b.edge(id).and_then(|e| e.fiche.clone()) }.unwrap_or_default();
@@ -1065,10 +1336,35 @@ fn fiche_modifier(b: &mut Board, a: &Value) -> Result<String, String> {
             Some(known.couleur)
         };
         let changed = b.edge(id).and_then(|e| e.fiche.as_ref()).map(|o| o.get("famille").to_string()).unwrap_or_default() != f.get("famille");
+        let fam = f.get("famille").to_string();
         if let Some(e) = b.edge_mut(id) {
             e.fiche = (f != Fiche::default()).then_some(f);
             if changed && let Some(c) = color {
                 e.color = c;
+            }
+        }
+        // Tout le câble prend la famille : branches d'une pieuvre, morceaux
+        // d'un renvoi, et les points et étiquettes sa couleur.
+        if changed {
+            let cable = b.cable_edges(id);
+            for c in cable.iter().copied().filter(|c| *c != id) {
+                if let Some(e) = b.edge_mut(c) {
+                    e.fiche.get_or_insert_with(Fiche::default).set("famille", &fam);
+                    if let Some(col) = color {
+                        e.color = col;
+                    }
+                    if e.fiche.as_ref().is_some_and(|x| *x == Fiche::default()) {
+                        e.fiche = None;
+                    }
+                }
+            }
+            if let Some(col) = color {
+                let spots: Vec<Id> = cable.iter().filter_map(|c| b.edge(*c)).flat_map(|e| [e.from, e.to]).filter_map(|x| x.node_id()).filter(|n| b.is_passage(*n)).collect();
+                for n in spots {
+                    if let Some(n) = b.node_mut(n) {
+                        n.color = col;
+                    }
+                }
             }
         }
         b.sync_bus(id);
@@ -1307,6 +1603,139 @@ mod tests {
 
     fn id_in(text: &str) -> Id {
         text.split("id ").nth(1).and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next()).and_then(|s| s.parse().ok()).expect(text)
+    }
+
+    /// Rectangle nommé avec des connecteurs (fiche : nom, entrees, sorties).
+    fn device(fs: &str, name: &str, x: f32, y: f32, champs: Value) -> Id {
+        let id = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "rectangle", "texte": name, "x": x, "y": y})).1);
+        let mut champs = champs;
+        champs["nom"] = json!(name);
+        let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": id, "champs": champs}));
+        assert!(!err, "{t}");
+        id
+    }
+
+    #[test]
+    fn pieuvre_and_renvoi() {
+        let d = tmp("pieuvre");
+        let f = d.join("pieuvre.board");
+        let fs = f.to_str().unwrap();
+        tool("schema_creer", json!({"fichier": fs}));
+        let patch = device(fs, "Patch", 0., 0., json!({"sorties": "12"}));
+        let console = device(fs, "Console", 900., 0., json!({"entrees": "12"}));
+        let ampli = device(fs, "Ampli", 900., 500., json!({"entrees": "4"}));
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": patch, "vers": console, "quantite": 12, "etiquette": "Analogique"}));
+        assert!(!err, "{t}");
+        let mp = id_in(&t);
+        tool("fiche_modifier", json!({"fichier": fs, "id": mp, "champs": {"repere": "MP1", "famille": "Son primaire"}}));
+        assert!(tool("modifier", json!({"fichier": fs, "id": mp, "diviser": "milieu"})).0);
+        // Pieuvre : le point, puis une branche vers l'ampli sur les paires 9-12.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": mp, "diviser": "arrivee"}));
+        assert!(!err, "{t}");
+        let dot = id_in(&t);
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": dot, "vers": ampli, "port_depart": "paires 9-12"}));
+        assert!(!err, "{t}");
+        assert!(t.contains("départ : paires 9-12"), "{t}");
+        let br = id_in(&t);
+        let b = files::load(&f).unwrap();
+        let e = b.edge(br).unwrap();
+        assert_eq!((e.quantity(), e.to), (4, End::port(ampli, PortSide::In, 0, 4)));
+        assert_eq!(e.fiche.as_ref().unwrap().get("famille"), "Son primaire", "la branche est le même câble");
+        assert_eq!(e.color, b.edge(mp).unwrap().color);
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(t.contains("MP1 · paires 9-12 · 4 fils : Patch OUT 9-12 → Ampli IN 1-4"), "{t}");
+        assert!(t.contains("MP1 · paires 1-8 · 8 fils : Patch OUT 1-8 → Console IN 1-8"), "{t}");
+        assert!(t.contains("\"sorte\": \"eclatement\"") && t.contains("\"lignes\": 12"), "{t}");
+        // Famille changée sur une branche : tout le câble, point compris.
+        let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": br, "champs": {"famille": "Vidéo"}}));
+        assert!(!err, "{t}");
+        let b = files::load(&f).unwrap();
+        let col = b.edge(br).unwrap().color;
+        assert!(b.edges.iter().all(|e| e.color == col && e.fiche.as_ref().unwrap().get("famille") == "Vidéo"));
+        assert_eq!(b.node(dot).unwrap().color, col);
+        // N° des fils : tout le câble.
+        tool("modifier", json!({"fichier": fs, "id": br, "numeroter": true}));
+        assert!(files::load(&f).unwrap().edges.iter().all(|e| e.numeroter));
+        // Refusés : inverser une branche, une fiche ou une taille sur le
+        // point, moins de lignes que de paires branchées, un lien de plus
+        // sur des paires qui n'existent pas.
+        assert!(tool("modifier", json!({"fichier": fs, "id": br, "inverser": true})).0);
+        assert!(tool("fiche_modifier", json!({"fichier": fs, "id": dot, "champs": {"nom": "x"}})).0);
+        assert!(tool("modifier", json!({"fichier": fs, "id": dot, "largeur": 40})).0);
+        assert!(tool("modifier", json!({"fichier": fs, "id": dot, "lignes": 8})).0);
+        assert!(tool("relier", json!({"fichier": fs, "de": dot, "vers": ampli, "port_depart": "13-14"})).0);
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": dot, "lignes": 16, "x": 700}));
+        assert!(!err, "{t}");
+        let b = files::load(&f).unwrap();
+        let n = b.node(dot).unwrap();
+        assert_eq!((n.lignes, n.rect.min.x, n.rect.width()), (16, 700.0, crate::board::ECLATEMENT_SIZE), "déplacé, pas agrandi");
+        // Renvoi sur le tronc : son nom vient du repère du lien.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": mp, "renvoi": ""}));
+        assert!(!err, "{t}");
+        assert!(t.contains("Renvoi « MP1 »"), "{t}");
+        let sortie = id_in(&t);
+        let entree = files::load(&f).unwrap().renvoi_partners(sortie)[0];
+        // Un lien qui part de l'étiquette de sortie n'a pas de sens.
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": sortie, "vers": ampli}));
+        assert!(err && t.contains("sortie de renvoi"), "{t}");
+        // Renommer une étiquette : l'autre suit.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": entree, "texte": "MP7"}));
+        assert!(!err && t.contains("2 étiquettes"), "{t}");
+        let b = files::load(&f).unwrap();
+        assert_eq!(b.node(sortie).unwrap().text, "MP7");
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(t.contains("Patch OUT 9-12 → Ampli IN 1-4") && !t.contains("à vérifier"), "{t}");
+        assert!(tool("modifier", json!({"fichier": fs, "id": sortie, "sens": "entree"})).0, "elle a un lien");
+        // Recoudre : le renvoi part, le lien revient d'un seul tenant.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": sortie, "recoudre": true}));
+        assert!(!err, "{t}");
+        assert_eq!(id_in(&t), mp);
+        // Le point a deux branches : on ne le recoud pas.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": dot, "recoudre": true}));
+        assert!(err && t.contains("2 branches"), "{t}");
+    }
+
+    #[test]
+    fn pieuvre_au_depart_and_loose_renvoi() {
+        let d = tmp("depart");
+        let f = d.join("depart.board");
+        let fs = f.to_str().unwrap();
+        tool("schema_creer", json!({"fichier": fs}));
+        let src1 = device(fs, "Src1", 0., 0., json!({"sorties": "12"}));
+        let src2 = device(fs, "Src2", 0., 500., json!({"sorties": "4"}));
+        let console = device(fs, "Console", 900., 0., json!({"entrees": "12"}));
+        let mp = id_in(&tool("relier", json!({"fichier": fs, "de": src1, "vers": console, "quantite": 12})).1);
+        tool("fiche_modifier", json!({"fichier": fs, "id": mp, "champs": {"repere": "MP2"}}));
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": mp, "diviser": "depart"}));
+        assert!(!err, "{t}");
+        let dot = id_in(&t);
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": src2, "vers": dot, "port_arrivee": "9-12"}));
+        assert!(!err, "{t}");
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(t.contains("MP2 · paires 1-8 · 8 fils : Src1 OUT 1-8 → Console IN 1-8"), "{t}");
+        assert!(t.contains("MP2 · paires 9-12 · 4 fils : Src2 OUT 1-4 → Console IN 9-12"), "{t}");
+        // Un renvoi posé à la main : il prend le nombre de câbles du premier lien.
+        let stage = device(fs, "Stagebox", 0., 900., json!({"sorties": "8"}));
+        let retour = device(fs, "Retour", 900., 900., json!({"entrees": "8"}));
+        let s = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "renvoi", "texte": "R9", "x": 300, "y": 900})).1);
+        let (err, t) = tool("bloc_ajouter", json!({"fichier": fs, "sorte": "renvoi", "texte": "r9 ", "entree": true, "x": 600, "y": 900}));
+        assert!(!err && !t.contains("il lui faut"), "{t}");
+        let n = id_in(&t);
+        assert!(tool("relier", json!({"fichier": fs, "de": stage, "vers": n})).0, "on n'arrive pas sur une entrée");
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": stage, "vers": s, "quantite": 8}));
+        assert!(!err && t.contains("arrivée : lignes 1-8"), "{t}");
+        let (err, t) = tool("relier", json!({"fichier": fs, "de": n, "vers": retour}));
+        assert!(!err && t.contains("départ : lignes 1-8"), "{t}");
+        let b = files::load(&f).unwrap();
+        assert_eq!((b.node(s).unwrap().lignes, b.node(n).unwrap().lignes), (8, 8));
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(t.contains("paires 1-8 · 8 fils : Stagebox OUT 1-8 → Retour IN 1-8"), "{t}");
+        // Une étiquette d'entrée seule : signalée.
+        let lone = id_in(&tool("bloc_ajouter", json!({"fichier": fs, "sorte": "renvoi", "texte": "X1", "entree": true})).1);
+        let (_, t) = tool("schema_lire", json!({"fichier": fs}));
+        assert!(t.contains("\"alerte\": \"sans sortie\""), "{t}");
+        assert!(tool("modifier", json!({"fichier": fs, "id": lone, "lignes": 0})).0);
+        assert!(!tool("modifier", json!({"fichier": fs, "id": lone, "sens": "sortie"})).0, "sans lien, on peut changer de sens");
     }
 
     #[test]

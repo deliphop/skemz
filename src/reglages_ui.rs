@@ -247,16 +247,22 @@ impl SkemzApp {
 
     fn set_edge_family(&mut self, eid: Id, fam: Option<(String, [u8; 4])>) {
         self.checkpoint();
-        if let Some(e) = self.board.edge_mut(eid) {
-            let f = e.fiche.get_or_insert_with(Default::default);
-            f.set("famille", fam.as_ref().map_or("", |(n, _)| n.as_str()));
-            if let Some((_, c)) = fam {
-                e.color = c;
-            } else {
-                e.color = DEFAULT_TEXT_COLOR;
+        // Tout le câble : tronc et branches d'une pieuvre, morceaux d'un renvoi.
+        for id in self.board.cable_edges(eid) {
+            if let Some(e) = self.board.edge_mut(id) {
+                let f = e.fiche.get_or_insert_with(Default::default);
+                f.set("famille", fam.as_ref().map_or("", |(n, _)| n.as_str()));
+                e.color = fam.as_ref().map_or(DEFAULT_TEXT_COLOR, |(_, c)| *c);
+                if e.fiche.as_ref().is_some_and(|f| *f == crate::fiche::Fiche::default()) {
+                    e.fiche = None;
+                }
             }
-            if e.fiche.as_ref().is_some_and(|f| *f == crate::fiche::Fiche::default()) {
-                e.fiche = None;
+            // Les points et étiquettes prennent la couleur du câble.
+            let ends: Vec<Id> = self.board.edge(id).map(|e| [e.from, e.to].iter().filter_map(|x| x.node_id()).filter(|n| self.board.is_passage(*n)).collect()).unwrap_or_default();
+            for n in ends {
+                if let Some(n) = self.board.node_mut(n) {
+                    n.color = fam.as_ref().map_or(DEFAULT_TEXT_COLOR, |(_, c)| *c);
+                }
             }
         }
         self.new_family = fam.map(|(n, _)| n);

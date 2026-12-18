@@ -75,6 +75,13 @@ pub fn halign(n: &Node) -> Align {
 
 /// Zone du texte (forme moins la marge), dans le repère de `rect`.
 pub fn inner(n: &Node, rect: Rect, zoom: f32) -> Rect {
+    // Étiquette de renvoi : le texte ne va pas dans la pointe (ni dans l'encoche).
+    if n.kind == Kind::Renvoi {
+        let p = crate::passage::renvoi_point(rect);
+        let left = if n.entree { p * 0.7 } else { 0.0 };
+        let pad = n.padding() * zoom;
+        return Rect::from_min_max(pos2(rect.min.x + left + pad, rect.min.y + pad / 2.0), pos2(rect.max.x - p * 0.6, rect.max.y - pad / 2.0));
+    }
     rect.shrink(n.padding() * zoom)
 }
 

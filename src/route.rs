@@ -215,6 +215,16 @@ impl Tip<'_> {
 }
 
 fn resolve<'a>(board: &'a Board, end: End, routes: &HashMap<Id, Vec<Pos2>>) -> Option<Tip<'a>> {
+    // Nœud de passage : tous ses liens au même point (le centre du point
+    // d'éclatement ; le côté plat d'une sortie de renvoi, la pointe d'une entrée).
+    if let Some(n) = end.node_id().and_then(|id| board.node(id)).filter(|n| n.kind.is_passage()) {
+        let r = n.rect;
+        return Some(match (n.kind, n.entree) {
+            (Kind::Eclatement, _) => Tip::Point(r.center()),
+            (_, true) => Tip::Pinned(pos2(r.max.x, r.center().y), Side::Right, r),
+            _ => Tip::Pinned(pos2(r.min.x, r.center().y), Side::Left, r),
+        });
+    }
     match end {
         End::Node(id) => board.node(id).map(Tip::Node),
         End::Pin { id, side, t } => board.node(id).map(|n| {

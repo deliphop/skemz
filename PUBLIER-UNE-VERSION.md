@@ -27,21 +27,25 @@ minisign -G
 1. **Paquets.** Vérifie le numéro dans `Cargo.toml`, puis construis les paquets (`./construire-paquets.sh`). Tu as aussi pu les recevoir tout faits.
 2. **Signer** les trois paquets que SKEMZ sait installer, depuis le dossier qui les contient :
    ```sh
-   minisign -Sm SKEMZ-0.18.1-Mac.zip SKEMZ-0.18.1-Windows-portable.zip SKEMZ-0.18.1-x86_64.AppImage
+   minisign -Sm SKEMZ-0.19.0-Mac.zip SKEMZ-0.19.0-Windows-portable.zip SKEMZ-0.19.0-x86_64.AppImage
    ```
-   Cela crée `SKEMZ-0.18.1-Mac.zip.minisig` et les deux autres signatures. Garde les noms tels quels : SKEMZ cherche `<nom du paquet>.minisig`.
+   Cela crée une signature par paquet. **minisign 2 (Homebrew) les nomme `.minisig2`** : renomme-les en `.minisig`. Les SKEMZ 0.18.1 et plus anciens ne cherchent que `<nom du paquet>.minisig` ; la 0.19.0 accepte les deux noms, mais tant qu'un poste a une version plus ancienne, renommer reste obligatoire (et ne gêne jamais) :
+
+   ```sh
+   for f in *.minisig2; do mv "$f" "${f%2}"; done
+   ```
 3. **Vérifier** (facultatif, rassurant) :
    ```sh
-   minisign -Vm SKEMZ-0.18.1-Mac.zip -p minisign.pub
+   minisign -Vm SKEMZ-0.19.0-Mac.zip -p minisign.pub
    ```
 4. **Pousser le code d'abord** (GitHub Desktop : copier les fichiers de `skemz.zip` dans le dossier du dépôt, Commit, puis Push). Sinon la release pointe sur l'ancien code et l'archive « Source code » de GitHub est fausse.
-5. **Publier** la release sur GitHub. L'étiquette doit être `v0.18.1`, le même numéro que `Cargo.toml`. Tu peux le faire avec `gh`, depuis le dossier du projet :
+5. **Publier** la release sur GitHub. L'étiquette doit être `v0.19.0`, le même numéro que `Cargo.toml`. Tu peux le faire avec `gh`, depuis le dossier du projet :
    ```sh
-   gh release create v0.18.1 --title "SKEMZ 0.18.1" --notes-file NOUVEAUTES-0.18.1.txt \
-     SKEMZ-0.18.1-Mac.zip SKEMZ-0.18.1-Mac.zip.minisig \
-     SKEMZ-0.18.1-Windows-portable.zip SKEMZ-0.18.1-Windows-portable.zip.minisig \
-     SKEMZ-0.18.1-x86_64.AppImage SKEMZ-0.18.1-x86_64.AppImage.minisig \
-     SKEMZ-0.18.1-pour-Windows.exe SKEMZ-0.18.1.mcpb
+   gh release create v0.19.0 --title "SKEMZ 0.19.0" --notes-file NOUVEAUTES-0.19.0.txt \
+     SKEMZ-0.19.0-Mac.zip SKEMZ-0.19.0-Mac.zip.minisig \
+     SKEMZ-0.19.0-Windows-portable.zip SKEMZ-0.19.0-Windows-portable.zip.minisig \
+     SKEMZ-0.19.0-x86_64.AppImage SKEMZ-0.19.0-x86_64.AppImage.minisig \
+     SKEMZ-0.19.0-pour-Windows.exe SKEMZ-0.19.0.mcpb
    ```
    Tu peux aussi passer par la page Releases du site.
    - Pas de case « pre-release », pas de brouillon : GitHub ne montre comme « Latest » que les versions publiées.

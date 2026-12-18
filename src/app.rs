@@ -29,6 +29,8 @@ mod gdm_ui;
 mod maj_ui;
 #[path = "remplacer.rs"]
 mod remplacer;
+#[path = "passage_ui.rs"]
+mod passage_ui;
 use egui::{
     Align, Color32, CornerRadius, CursorIcon, Event, FontId, Key, Modifiers, PointerButton, Pos2, Rect,
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
@@ -243,6 +245,11 @@ pub struct SkemzApp {
     new_family: Option<String>,
     /// Étiquettes des liens dessinées à la dernière image (écran), pour les attraper.
     label_hits: std::cell::RefCell<Vec<(Id, Rect)>>,
+    /// Nombre de lignes d'un point ou d'un renvoi en cours de réglage
+    /// (une seule étape d'annulation pour tout le glisser).
+    lignes_dragging: bool,
+    /// « Aller à l'autre » : quelle étiquette partenaire montrer ensuite.
+    partner_cycle: usize,
     /// Mises à jour : état partagé avec le fil réseau, préférences, bandeau.
     maj: crate::maj::Shared,
     maj_prefs: crate::maj::Prefs,
@@ -317,6 +324,8 @@ impl SkemzApp {
             new_width: None,
             new_family: None,
             label_hits: Default::default(),
+            lignes_dragging: false,
+            partner_cycle: 0,
             maj: std::sync::Arc::new(std::sync::Mutex::new(crate::maj::State::Idle)),
             maj_prefs: crate::maj::load_prefs(),
             maj_manual: false,
@@ -536,6 +545,9 @@ impl SkemzApp {
         {
             self.board.delete_nodes(&[id]);
             self.selection.retain(|x| *x != id);
+        }
+        if let Some(b) = &before {
+            self.renvoi_renamed(id, b);
         }
         if let Some(before) = before
             && !before.same_content(&self.board)
@@ -1282,7 +1294,8 @@ impl SkemzApp {
             return None;
         }
         let id = self.selection[0];
-        let n = self.board.node(id)?;
+        // Point d'éclatement, renvoi : taille fixe (l'étiquette suit son nom).
+        let n = self.board.node(id).filter(|n| !n.kind.is_passage())?;
         let sr = self.cam.rect_to_screen(origin, n.rect);
         Some((id, Rect::from_center_size(sr.max, vec2(12.0, 12.0))))
     }
@@ -1464,7 +1477,23 @@ impl SkemzApp {
     fn end_drag(&mut self) {
         self.guides.clear();
         match std::mem::replace(&mut self.drag, Drag::None) {
-            Drag::EdgeEnd { before, .. } | Drag::Segment { before, .. } | Drag::ColResize { before, .. } | Drag::Label { before, .. } => {
+            Drag::EdgeEnd { before, edge, to_end, .. } => {
+                // Étiquette de renvoi dans le mauvais sens : le bout revient.
+                if let Some(e) = self.board.edge(edge)
+                    && let Some(msg) = self.board.passage_direction_error(e.from, e.to)
+                {
+                    self.board = before;
+                    self.status = msg;
+                    return;
+                }
+                // Lâché sur un point d'éclatement ou un renvoi : sur ses lignes libres.
+                self.board.seat_on_passage(edge, to_end);
+                if !before.same_content(&self.board) {
+                    self.history.push(before);
+                    self.changed();
+                }
+            }
+            Drag::Segment { before, .. } | Drag::ColResize { before, .. } | Drag::Label { before, .. } => {
                 if !before.same_content(&self.board) {
                     self.history.push(before);
                     self.changed();
@@ -1655,6 +1684,12 @@ impl SkemzApp {
                 Kind::Image => self.draw_image(painter, n, sr),
                 Kind::Table => self.draw_table(painter, n, sr),
                 Kind::Text => {}
+                Kind::Eclatement => {
+                    let r = (sr.width() / 2.0).max(3.0);
+                    painter.circle_filled(sr.center(), r, c32(n.color));
+                    painter.circle_stroke(sr.center(), r, Stroke::new((1.2 * z).max(0.8), Color32::WHITE));
+                }
+                Kind::Renvoi => self.draw_renvoi(painter, n, sr),
             }
             self.draw_fiche_lines(painter, origin, n);
             self.draw_pins(painter, origin, n, &used);
@@ -1679,6 +1714,29 @@ impl SkemzApp {
             painter.with_clip_rect(sr.intersect(visible)).galley(pos, g, TEXT_DARK);
         }
         grow
+    }
+
+    /// Étiquette de renvoi : pointe vers la suite du câble ; en rouge si
+    /// elle n'a pas de partenaire. Dessous : où est sa partenaire.
+    fn draw_renvoi(&self, painter: &egui::Painter, n: &board::Node, sr: Rect) {
+        let z = self.cam.zoom;
+        let hint = self.board.renvoi_hint(n.id);
+        let alone = hint.as_ref().is_some_and(|h| h.1);
+        let mut fill = n.color;
+        fill[3] = 55;
+        for piece in crate::passage::renvoi_pieces(sr, n.entree) {
+            painter.add(Shape::convex_polygon(piece, c32(fill), Stroke::NONE));
+        }
+        let stroke = if alone { Stroke::new((2.0 * z).max(1.2), text::ERROR_RED) } else { Stroke::new((1.6 * z).max(1.0), darker(n.color)) };
+        painter.add(Shape::closed_line(crate::passage::renvoi_outline(sr, n.entree), stroke));
+        let size = text::FICHE_SIZE * z;
+        if let Some((t, warn)) = hint
+            && size >= 5.0
+        {
+            let col = if warn { text::ERROR_RED } else { Color32::from_gray(105) };
+            let g = painter.layout_no_wrap(t, FontId::proportional(size), col);
+            painter.galley(pos2(sr.center().x - g.size().x / 2.0, sr.max.y + 2.0 * z), g, col);
+        }
     }
 
     // ------------------------------------------------------------ Images
@@ -1829,8 +1887,8 @@ impl SkemzApp {
             if self.selected_edge == Some(e.id) {
                 painter.add(Shape::line(rounded(&pts, CORNER * z), Stroke::new(width + 5.0, ACCENT.gamma_multiply(0.35))));
             }
-            // Un embranchement n'a pas de pointe à son départ (le point de jonction).
-            let heads = if e.heads == board::Heads::Both && e.from.edge_id().is_some() { board::Heads::End } else { e.heads };
+            // Pas de pointe au départ d'un embranchement ni sur un nœud de passage.
+            let heads = self.board.heads_of(e);
             draw_link(painter, &pts, Stroke::new(width, c32(e.color)), crate::reglages::Reglages::head_for(w) * z.max(0.5), CORNER * z, heads, e.dashed);
             // Plusieurs câbles : trait en travers et leur nombre.
             let qty = e.quantity();
@@ -1862,7 +1920,7 @@ impl SkemzApp {
                 }
             }
             if qty > 1
-                && let Some(m) = crate::ports::bus_mark(path)
+                && let Some(m) = crate::ports::edge_bus_mark(&self.board, e, path)
             {
                 let col = c32(e.color);
                 painter.line_segment([self.cam.to_screen(origin, m.a), self.cam.to_screen(origin, m.b)], Stroke::new(width * 1.3, col));
@@ -2061,13 +2119,17 @@ impl SkemzApp {
     /// Nouveau lien : mêmes pointes et pointillés que le dernier choisi, ou
     /// que sa flèche mère pour un embranchement (même signal).
     fn add_link(&mut self, from: End, to: End, color: [u8; 4]) -> Id {
-        let (heads, dashed, width, family) = match from.edge_id().and_then(|p| self.board.edge(p)) {
-            Some(parent) => (parent.heads, parent.dashed, parent.epaisseur, parent.fiche.as_ref().map(|f| f.get("famille").to_string())),
-            None => (self.new_heads, self.new_dashed, self.new_width, self.new_family.clone()),
+        // Branche d'un embranchement, ou d'un point d'éclatement / renvoi :
+        // même câble que le lien qui y arrive (famille, couleur, allure).
+        let passage = [from, to].iter().filter_map(|e| e.node_id()).find(|id| self.board.is_passage(*id));
+        let parent = from.edge_id().and_then(|p| self.board.edge(p)).or_else(|| self.board.edge(self.board.cable_parent(passage?)?));
+        let (heads, dashed, width, family, parent_color) = match parent {
+            Some(parent) => (parent.heads, parent.dashed, parent.epaisseur, parent.fiche.as_ref().map(|f| f.get("famille").to_string()), Some(parent.color)),
+            None => (self.new_heads, self.new_dashed, self.new_width, self.new_family.clone(), None),
         };
         // Famille reprise : sa couleur, si elle existe encore dans ce schéma.
         let family = family.and_then(|f| self.board.reglages.famille(&f).map(|fa| (fa.nom.clone(), fa.couleur)));
-        let color = family.as_ref().map_or(color, |(_, c)| *c);
+        let color = family.as_ref().map_or(parent_color.unwrap_or(color), |(_, c)| *c);
         let id = self.board.add_edge(from, to, color, EdgeStyle::Elbow);
         if let Some(e) = self.board.edge_mut(id) {
             e.heads = heads;
@@ -2094,6 +2156,13 @@ impl SkemzApp {
     /// ou crée un élément là où on lâche.
     fn finish_plus_drag(&mut self, from: End, to: End, start: Pos2, cur: Pos2) {
         let End::Node(src) = from else { return };
+        // Étiquette de renvoi dans le mauvais sens : on explique, rien n'est créé.
+        if (!matches!(to, End::Point(_)) || (cur - start).length() >= 30.0)
+            && let Some(msg) = self.board.passage_direction_error(from, to)
+        {
+            self.status = msg;
+            return;
+        }
         let before = self.board.clone();
         match to {
             End::Point(_) if (cur - start).length() < 30.0 => {}
@@ -2202,6 +2271,10 @@ impl SkemzApp {
         let z = self.cam.zoom;
         let band = PIN_SNAP / z;
         if let Some(n) = self.board.nodes.iter().rev().find(|n| !n.fond && n.rect.expand(band).contains(w)) {
+            // Point d'éclatement, renvoi : le lien y prendra des lignes libres.
+            if n.kind.is_passage() {
+                return End::Node(n.id);
+            }
             // Objet à connecteurs : le plus proche ; entrée à gauche, sortie
             // à droite, réseau en haut (lâché dans le haut de l'objet).
             let p = n.port_counts();
@@ -2443,6 +2516,23 @@ impl SkemzApp {
                 set_cursor(ui.ctx(), eid, c2, c2);
             }
         }
+        // Nom d'un renvoi : une ligne (Entrée valide) ; l'étiquette suit sa
+        // longueur, son bout accroché ne bouge pas.
+        if n.kind == Kind::Renvoi
+            && let Some(node) = self.board.node_mut(id)
+        {
+            if node.text.contains('\n') {
+                node.text = node.text.replace('\n', "");
+                self.stop_editing();
+                return;
+            }
+            let w = crate::passage::renvoi_size(&node.text).x;
+            if node.entree {
+                node.rect.min.x = node.rect.max.x - w;
+            } else {
+                node.rect.max.x = node.rect.min.x + w;
+            }
+        }
         // Un bloc de texte grandit pendant la frappe.
         if n.kind == Kind::Text
             && let Some(node) = self.board.node_mut(id)
@@ -2682,6 +2772,13 @@ impl SkemzApp {
                             self.edge_controls(ui, e);
                             return;
                         }
+                        // Point d'éclatement, renvoi : leur propre barre.
+                        if let [id] = self.selection[..]
+                            && self.board.is_passage(id)
+                        {
+                            self.passage_controls(ui, id);
+                            return;
+                        }
                         if multi {
                             self.arrange_controls(ui);
                         }
@@ -2852,8 +2949,8 @@ impl SkemzApp {
             }
         }
         ui.separator();
-        let (heads, dashed, branch) = match self.board.edge(eid) {
-            Some(e) => (e.heads, e.dashed, e.from.edge_id().is_some() || e.to.edge_id().is_some()),
+        let (heads, dashed, branch, passage) = match self.board.edge(eid) {
+            Some(e) => (e.heads, e.dashed, e.from.edge_id().is_some() || e.to.edge_id().is_some(), self.board.passage_at(e, false).is_some() || self.board.passage_at(e, true).is_some()),
             None => return,
         };
         for (h, label, tip) in [
@@ -2878,8 +2975,14 @@ impl SkemzApp {
         }
         self.width_menu(ui, eid);
         self.family_menu(ui, eid);
-        let tip = if branch { "Un embranchement part toujours de sa flèche" } else { "Échanger le départ et l'arrivée (ports compris)" };
-        if ui.add_enabled(!branch && heads != board::Heads::Both, egui::Button::new("Inverser")).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        let tip = if branch {
+            "Un embranchement part toujours de sa flèche"
+        } else if passage {
+            "Un lien branché sur un point d'éclatement ou un renvoi garde son sens"
+        } else {
+            "Échanger le départ et l'arrivée (ports compris)"
+        };
+        if ui.add_enabled(!branch && !passage && heads != board::Heads::Both, egui::Button::new("Inverser")).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
             self.checkpoint();
             self.board.reverse_edge(eid);
         }
@@ -2888,12 +2991,15 @@ impl SkemzApp {
             Some(e) => (e.quantity() > 1 && (matches!(e.from, End::Port { .. }) || matches!(e.to, End::Port { .. })), e.numeroter, e.label_t.is_some()),
             None => return,
         };
-        if multi && ui.selectable_label(numeroter, "N° des fils").on_hover_text("Numéroter chaque fil (paire) aux deux bouts, en peigne").clicked() {
+        if multi && ui.selectable_label(numeroter, "N° des fils").on_hover_text("Numéroter chaque fil (paire) aux deux bouts, en peigne ; pour tout le câble (branches, renvois)").clicked() {
             self.checkpoint();
-            if let Some(e) = self.board.edge_mut(eid) {
-                e.numeroter = !numeroter;
+            for id in self.board.cable_edges(eid) {
+                if let Some(e) = self.board.edge_mut(id) {
+                    e.numeroter = !numeroter;
+                }
             }
         }
+        self.cut_controls(ui, eid);
         ui.separator();
         if ui.button("Étiquette").on_hover_text("Écrire sur la flèche ; glisser l'étiquette pour la déplacer le long du lien").clicked() {
             self.start_label_edit(eid);
@@ -3189,7 +3295,7 @@ fn rounded(pts: &[Pos2], radius: f32) -> Vec<Pos2> {
 
 /// Ligne brisée terminée par une pointe ouverte (chevron).
 fn draw_arrow(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke, head: f32, radius: f32) {
-    draw_link(painter, pts, stroke, head, radius, board::Heads::End, false);
+    draw_link(painter, pts, stroke, head, radius, (false, true), false);
 }
 
 /// Chevron ouvert posé en `b`, pointant de `a` vers `b`.
@@ -3211,7 +3317,8 @@ fn chevron(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, head: f32)
 }
 
 /// Lien : trait plein ou pointillé, avec 0, 1 ou 2 pointes.
-fn draw_link(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke, head: f32, radius: f32, heads: board::Heads, dashed: bool) {
+/// Trait d'un lien ; `heads` : pointe au départ, pointe à l'arrivée.
+fn draw_link(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke, head: f32, radius: f32, heads: (bool, bool), dashed: bool) {
     if pts.len() < 2 {
         return;
     }
@@ -3223,10 +3330,10 @@ fn draw_link(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke, head: f32, r
         painter.add(Shape::line(line, stroke));
     }
     let n = pts.len();
-    if heads != board::Heads::None {
+    if heads.1 {
         chevron(painter, pts[n - 2], pts[n - 1], stroke, head);
     }
-    if heads == board::Heads::Both {
+    if heads.0 {
         chevron(painter, pts[1], pts[0], stroke, head);
     }
 }
