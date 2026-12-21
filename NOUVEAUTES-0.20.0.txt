@@ -1,0 +1,38 @@
+SKEMZ 0.20.0
+
+Bibliothèque
+- Un menu au-dessus de la recherche ne montre qu'un dossier de la
+  bibliothèque, sous-dossiers compris (« Son » montre aussi Son › Micros),
+  avec le nombre d'images de chacun. La recherche cherche dans ce dossier.
+  Le choix est gardé d'un lancement à l'autre.
+- Les sous-dossiers sont lus à tous les niveaux (Son › Micros › HF) ; avant,
+  une image rangée plus bas qu'un niveau n'apparaissait pas.
+- « Ajouter des images… » et « Ajouter l'image sélectionnée » rangent les
+  images dans le dossier choisi par le menu.
+
+Fiche type
+- Les caractéristiques d'un modèle sont rangées dans l'image du symbole et
+  voyagent avec elle : fabricant, modèle, entrées, sorties, prises réseau,
+  cartes réseau (nom, réseau, ports). Jamais le nom, l'emplacement, le n° de
+  série, la réf. GDM ni les adresses IP : ils sont propres à chaque
+  exemplaire.
+- Remplir la fiche d'un objet posé, le laisser sélectionné, puis clic droit
+  sur son symbole > « Prendre la fiche de l'objet sélectionné ». Chaque objet
+  posé ensuite depuis ce symbole reçoit cette fiche, connecteurs compris.
+- Une pastille « i » sur la vignette signale une fiche type ; l'infobulle la
+  résume (« Shure SM58 · 1 sortie »).
+- PNG et SVG gardent leur image telle quelle ; un JPEG devient un PNG.
+- Attention : certains logiciels effacent ces informations quand ils
+  réenregistrent ou « optimisent » une image. La pastille permet de le voir.
+
+Objets à connecteurs
+- Ils se redimensionnent librement : élargir un objet ne l'allonge plus en
+  même temps. Une image reste non déformée, au milieu de son boîtier (Maj
+  pour garder les proportions).
+- Ils ne descendent plus sous la taille qu'il faut pour leurs connecteurs :
+  avant, on pouvait les réduire jusqu'à ce que les connecteurs se chevauchent.
+
+Agent (extension Claude)
+- bibliotheque_lister : categorie pour un seul dossier ; les fiches types
+  entre parenthèses.
+- objet_ajouter : l'objet posé reçoit la fiche type du symbole.

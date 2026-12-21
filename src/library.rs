@@ -71,36 +71,78 @@ fn starter_key(cat: &str, file: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub name: String,
-    /// Vide pour une image posée directement dans le dossier.
+    /// Dossier de l'image dans la bibliothèque, « Son/Micros » ; vide pour
+    /// une image posée directement dans le dossier.
     pub category: String,
     pub path: PathBuf,
 }
 
-/// Liste les images du dossier et de ses sous-dossiers directs.
+/// Profondeur maximale des sous-dossiers lus (un lien qui boucle s'arrête là).
+const MAX_DEPTH: usize = 8;
+
+/// Liste les images du dossier et de tous ses sous-dossiers.
 pub fn scan(dir: &Path) -> Vec<Item> {
     let mut items = Vec::new();
-    let mut visit = |folder: &Path, category: &str| {
-        let Ok(entries) = std::fs::read_dir(folder) else { return };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_file() && images::has_image_extension(&p) && !is_hidden(&p) {
-                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                items.push(Item { name, category: category.to_owned(), path: p });
-            }
+    visit(dir, "", 0, &mut items);
+    items.sort_by_key(|a| (a.category.to_lowercase(), a.name.to_lowercase()));
+    items
+}
+
+fn visit(folder: &Path, category: &str, depth: usize, items: &mut Vec<Item>) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    let mut subdirs = Vec::new();
+    for e in entries.flatten() {
+        let p = e.path();
+        if is_hidden(&p) {
+            continue;
         }
-    };
-    visit(dir, "");
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() && !is_hidden(&p) {
-                let cat = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                visit(&p, &cat);
+        if p.is_file() && images::has_image_extension(&p) {
+            let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            items.push(Item { name, category: category.to_owned(), path: p });
+        } else if p.is_dir() && depth < MAX_DEPTH {
+            subdirs.push(p);
+        }
+    }
+    for p in subdirs {
+        let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let cat = if category.is_empty() { name } else { format!("{category}/{name}") };
+        visit(&p, &cat, depth + 1, items);
+    }
+}
+
+/// Nom d'un dossier pour l'affichage : « Son › Micros ».
+pub fn category_label(category: &str) -> String {
+    if category.is_empty() { "Sans catégorie".to_string() } else { category.replace('/', " › ") }
+}
+
+/// L'image d'un dossier `category` est-elle dans le dossier `filter` (ou
+/// l'un de ses sous-dossiers) ? `filter` vide : seulement la racine.
+pub fn in_category(category: &str, filter: &str) -> bool {
+    category == filter || (!filter.is_empty() && category.strip_prefix(filter).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// Dossiers qui contiennent des images (directement ou plus bas), dans
+/// l'ordre de la liste, avec leur nombre d'images sous-dossiers compris.
+/// La racine n'y est pas (voir « Sans catégorie »).
+pub fn categories(items: &[Item]) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for it in items.iter().filter(|it| !it.category.is_empty()) {
+        let parts: Vec<&str> = it.category.split('/').collect();
+        for k in 1..=parts.len() {
+            let path = parts[..k].join("/");
+            match out.iter_mut().find(|(p, _)| *p == path) {
+                Some((_, n)) => *n += 1,
+                None => out.push((path, 1)),
             }
         }
     }
-    items.sort_by_key(|a| (a.category.to_lowercase(), a.name.to_lowercase()));
-    items
+    out.sort_by_key(|(p, _)| p.to_lowercase());
+    out
+}
+
+/// Dossier d'une catégorie (« Son/Micros ») dans la bibliothèque.
+fn folder_of(dir: &Path, category: &str) -> PathBuf {
+    category.split('/').filter(|c| !c.is_empty()).fold(dir.to_path_buf(), |p, c| p.join(c))
 }
 
 fn is_hidden(p: &Path) -> bool {
@@ -191,7 +233,7 @@ pub fn add_starter(dir: &Path) -> std::io::Result<usize> {
 }
 
 /// Nom libre dans `folder` : « Caméra.png », sinon « Caméra (2).png »…
-fn free_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
+pub(crate) fn free_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
     let first = folder.join(format!("{stem}.{ext}"));
     if !first.exists() {
         return first;
@@ -204,7 +246,7 @@ fn free_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
 
 /// Copie des images dans la bibliothèque, sans jamais écraser un fichier.
 pub fn add_files(dir: &Path, category: &str, paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    let folder = if category.is_empty() { dir.to_path_buf() } else { dir.join(category) };
+    let folder = folder_of(dir, category);
     std::fs::create_dir_all(&folder).map_err(|e| format!("Dossier inaccessible : {e}"))?;
     let mut out = Vec::new();
     for p in paths {
@@ -222,7 +264,7 @@ pub fn add_files(dir: &Path, category: &str, paths: &[PathBuf]) -> Result<Vec<Pa
 
 /// Enregistre une image (par exemple une image déjà posée sur le schéma).
 pub fn add_bytes(dir: &Path, category: &str, stem: &str, mime: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let folder = if category.is_empty() { dir.to_path_buf() } else { dir.join(category) };
+    let folder = folder_of(dir, category);
     std::fs::create_dir_all(&folder).map_err(|e| format!("Dossier inaccessible : {e}"))?;
     let ext = match mime {
         "image/svg+xml" => "svg",
@@ -271,6 +313,10 @@ struct Config {
     /// Symboles de départ déjà déposés dans le dossier par défaut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     proposes: Option<Vec<String>>,
+    /// Dossier montré dans le panneau (« Son/Micros » ; vide : la racine) ;
+    /// absent : tous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    filtre_bibliotheque: Option<String>,
 }
 
 fn save_config(app_dir: &Path, c: &Config) -> std::io::Result<()> {
@@ -294,6 +340,17 @@ pub fn default_dir(app_dir: &Path) -> PathBuf {
 /// Dossier de la bibliothèque : celui choisi par l'utilisateur, sinon le défaut.
 pub fn current_dir(app_dir: &Path) -> PathBuf {
     load_config(app_dir).bibliotheque.unwrap_or_else(|| default_dir(app_dir))
+}
+
+/// Dossier montré dans le panneau la dernière fois (None : tous).
+pub fn filter(app_dir: &Path) -> Option<String> {
+    load_config(app_dir).filtre_bibliotheque
+}
+
+pub fn set_filter(app_dir: &Path, filter: Option<&str>) -> std::io::Result<()> {
+    let mut c = load_config(app_dir);
+    c.filtre_bibliotheque = filter.map(str::to_string);
+    save_config(app_dir, &c)
 }
 
 pub fn is_custom(app_dir: &Path) -> bool {
@@ -412,6 +469,31 @@ mod tests {
         assert_eq!(current_dir(&t.0), PathBuf::from("/Volumes/Partage/SKEMZ"));
         set_dir(&t.0, None).unwrap();
         assert_eq!(current_dir(&t.0), default_dir(&t.0));
+    }
+
+    #[test]
+    fn nested_folders_are_scanned_and_counted() {
+        let t = tmp("profond");
+        let d = &t.0;
+        // La liste ne regarde que l'extension : le contenu importe peu ici.
+        let png = b"\x89PNG";
+        for (cat, name) in [("Son", "Console"), ("Son/Micros", "SM58"), ("Son/Micros/HF", "Beta 87"), ("Vidéo", "Caméra"), ("", "Logo"), ("Son/.cache", "Caché")] {
+            add_bytes(d, cat, name, "image/png", png).unwrap();
+        }
+        let items = scan(d);
+        let cats: Vec<(&str, &str)> = items.iter().map(|i| (i.category.as_str(), i.name.as_str())).collect();
+        assert_eq!(cats, vec![("", "Logo"), ("Son", "Console"), ("Son/Micros", "SM58"), ("Son/Micros/HF", "Beta 87"), ("Vidéo", "Caméra")], "dossier caché ignoré");
+        assert_eq!(categories(&items), vec![("Son".into(), 3), ("Son/Micros".into(), 2), ("Son/Micros/HF".into(), 1), ("Vidéo".into(), 1)]);
+        assert!(in_category("Son/Micros/HF", "Son") && in_category("Son", "Son") && !in_category("Sonorisation", "Son"));
+        assert!(in_category("", "") && !in_category("Son", ""));
+        assert_eq!(category_label("Son/Micros"), "Son › Micros");
+        // Le filtre est gardé dans les réglages.
+        let app = tmp("reglages-filtre");
+        assert_eq!(filter(&app.0), None);
+        set_filter(&app.0, Some("Son/Micros")).unwrap();
+        assert_eq!(filter(&app.0).as_deref(), Some("Son/Micros"));
+        set_filter(&app.0, None).unwrap();
+        assert_eq!(filter(&app.0), None);
     }
 
     #[test]

@@ -66,9 +66,11 @@ impl SkemzApp {
         if let Some((name, category)) = item
             && self.board.node(id).and_then(|n| n.fiche.as_ref()).is_none_or(|f| f.get("modele").is_empty() && f.get("nom").is_empty())
         {
-            let f = crate::fiche::for_library_object(&self.board, &name, &category);
+            let model = crate::fiche_type::read(path);
+            let f = crate::fiche::for_library_object(&self.board, &name, &category, model.as_ref());
             if let Some(n) = self.board.node_mut(id) {
                 n.fiche = Some(f);
+                n.fit_ports();
             }
         }
         self.selection = vec![id];

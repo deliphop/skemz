@@ -302,22 +302,44 @@ impl Node {
     /// Agrandit l'objet si ses connecteurs n'y tiennent pas : en hauteur
     /// pour les entrées/sorties, en largeur pour le réseau (une image garde
     /// ses proportions). Renvoie vrai s'il a changé.
+    /// Taille minimale pour que ses connecteurs ne se chevauchent pas :
+    /// hauteur pour les entrées et sorties, largeur pour les prises réseau
+    /// (0 là où il n'y en a pas).
+    pub fn min_size_for_ports(&self) -> Vec2 {
+        if self.kind.is_passage() {
+            return Vec2::ZERO;
+        }
+        let p = self.port_counts();
+        let side = p.ins.max(p.outs);
+        vec2(if p.net > 0 { p.net as f32 * PORT_PITCH + 8.0 } else { 0.0 }, if side > 0 { side as f32 * PORT_PITCH + 8.0 } else { 0.0 })
+    }
+
+    /// A-t-il des connecteurs (entrées, sorties ou prises réseau) ?
+    pub fn has_ports(&self) -> bool {
+        self.min_size_for_ports() != Vec2::ZERO
+    }
+
+    /// Image qui va changer de proportions : elle passe dans un boîtier, où
+    /// elle reste dessinée sans déformation (proportions d'avant).
+    pub fn keep_image_shape(&mut self) {
+        if self.kind == Kind::Image && self.aspect.is_none() {
+            self.aspect = Some(self.rect.width() / self.rect.height().max(1.0));
+        }
+    }
+
     pub fn fit_ports(&mut self) -> bool {
         if self.kind.is_passage() {
             return false;
         }
-        let p = self.port_counts();
-        let need_h = p.ins.max(p.outs) as f32 * PORT_PITCH + 8.0;
-        let need_w = p.net as f32 * PORT_PITCH + 8.0;
+        let need = self.min_size_for_ports();
+        let (need_w, need_h) = (need.x, need.y);
         let (w, h) = (self.rect.width(), self.rect.height());
-        let grow_h = p.ins.max(p.outs) > 0 && h < need_h;
-        let grow_w = p.net > 0 && w < need_w;
+        let grow_h = need_h > 0.0 && h < need_h;
+        let grow_w = need_w > 0.0 && w < need_w;
         if !grow_h && !grow_w {
             return false;
         }
-        if self.kind == Kind::Image && self.aspect.is_none() {
-            self.aspect = Some(w / h.max(1.0));
-        }
+        self.keep_image_shape();
         // Agrandi autour de son centre.
         let c = self.rect.center();
         self.rect = Rect::from_center_size(c, vec2(if grow_w { need_w } else { w }, if grow_h { need_h } else { h }));
@@ -1893,6 +1915,31 @@ mod tests {
         let f = edge.fiche.as_ref().unwrap();
         assert_eq!((f.get("port_depart"), f.get("port_arrivee")), ("", "OUT 1"));
         assert!(f.shows("port_arrivee") && !f.shows("port_depart"));
+    }
+
+    #[test]
+    fn ports_set_a_minimum_size_not_a_shape() {
+        let mut b = Board::default();
+        let id = b.add_node(Kind::Image, Rect::from_min_size(pos2(0., 0.), vec2(150., 100.)), [0; 4]);
+        let mut n = b.node(id).unwrap().clone();
+        n.fiche = Some(crate::fiche::Fiche::default());
+        assert!(!n.has_ports() && n.min_size_for_ports() == Vec2::ZERO);
+        n.fiche.as_mut().unwrap().set("entrees", "12");
+        n.fiche.as_mut().unwrap().set("ports_reseau", "2");
+        assert!(n.has_ports());
+        assert_eq!(n.min_size_for_ports(), vec2(2.0 * PORT_PITCH + 8.0, 12.0 * PORT_PITCH + 8.0));
+        // Changer de proportions : l'image passe dans un boîtier, dessinée comme avant.
+        n.keep_image_shape();
+        assert_eq!(n.aspect, Some(1.5));
+        n.rect = Rect::from_min_size(pos2(0., 0.), vec2(400., 160.));
+        let ir = n.image_rect();
+        assert!((ir.width() / ir.height() - 1.5).abs() < 0.01 && ir.height() == 160.0, "élargie sans être déformée");
+        // Une forme n'a pas de proportions à garder.
+        let mut r = n.clone();
+        r.kind = Kind::Rect;
+        r.aspect = None;
+        r.keep_image_shape();
+        assert_eq!(r.aspect, None);
     }
 
     #[test]

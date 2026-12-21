@@ -39,9 +39,14 @@ pub(super) struct LibraryState {
     /// lecture est lente (disque réseau), pour ne jamais figer l'interface.
     interval: f64,
     search: String,
+    /// Dossier montré (« Son/Micros », sous-dossiers compris ; vide : la
+    /// racine seule) ; None : tous. Gardé d'un lancement à l'autre.
+    filter: Option<String>,
     /// Le champ de recherche a le clavier : les raccourcis du schéma se taisent.
     pub typing: bool,
     thumbs: HashMap<PathBuf, (Option<SystemTime>, egui::TextureHandle)>,
+    /// Fiches types lues dans les images (avec la vignette, même lecture).
+    models: HashMap<PathBuf, Option<crate::fiche::Fiche>>,
     broken: HashSet<PathBuf>,
     pub dialog: Option<LibDialog>,
 }
@@ -55,6 +60,7 @@ impl LibraryState {
         if !library::is_custom(&app_dir) {
             let _ = library::seed(&app_dir, &dir);
         }
+        let app_dir_for_filter = app_dir.clone();
         let mut s = LibraryState {
             open: false,
             app_dir,
@@ -64,8 +70,10 @@ impl LibraryState {
             last_check: f64::NEG_INFINITY,
             interval: RESCAN_SECS,
             search: String::new(),
+            filter: library::filter(&app_dir_for_filter),
             typing: false,
             thumbs: HashMap::new(),
+            models: HashMap::new(),
             broken: HashSet::new(),
             dialog: None,
         };
@@ -79,8 +87,24 @@ impl LibraryState {
     }
 
     fn matches(&self, it: &Item) -> bool {
+        if let Some(f) = &self.filter
+            && !library::in_category(&it.category, f)
+        {
+            return false;
+        }
         let q = self.search.trim().to_lowercase();
         q.is_empty() || it.name.to_lowercase().contains(&q) || it.category.to_lowercase().contains(&q)
+    }
+
+    /// Dossier où ranger une image ajoutée : celui qu'on regarde.
+    fn target_category(&self) -> String {
+        self.filter.clone().unwrap_or_default()
+    }
+
+    /// Choix du dossier montré, gardé dans les réglages.
+    fn set_filter(&mut self, filter: Option<String>) -> Result<(), String> {
+        self.filter = filter;
+        library::set_filter(&self.app_dir, self.filter.as_deref()).map_err(|e| format!("Réglage impossible à enregistrer : {e}"))
     }
 }
 
@@ -116,7 +140,11 @@ impl SkemzApp {
         }
         let px = (THUMB * ctx.pixels_per_point() * 1.5) as u32;
         let svg = it.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-        let img = std::fs::read(&it.path).map_err(|e| e.to_string()).and_then(|b| images::rasterize_bytes(&b, svg, px));
+        let bytes = std::fs::read(&it.path).map_err(|e| e.to_string());
+        if let Ok(b) = &bytes {
+            self.lib.models.insert(it.path.clone(), crate::fiche_type::read_bytes(b, svg));
+        }
+        let img = bytes.and_then(|b| images::rasterize_bytes(&b, svg, px));
         match img {
             Ok(img) => {
                 let tex = ctx.load_texture(format!("biblio-{}", it.path.display()), img, egui::TextureOptions::LINEAR);
@@ -141,13 +169,18 @@ impl SkemzApp {
         let name = item.map(|it| it.name.clone());
         let name = name.or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default();
         let added: Vec<Id> = self.selection.iter().copied().filter(|id| *id >= before).collect();
+        let model = crate::fiche_type::read(path);
         for id in added {
-            let f = crate::fiche::for_library_object(&self.board, &name, &category);
+            let f = crate::fiche::for_library_object(&self.board, &name, &category, model.as_ref());
             if let Some(n) = self.board.node_mut(id) {
                 n.fiche = Some(f);
+                n.fit_ports();
             }
         }
-        self.status = format!("« {name} » ajouté au schéma (double-clic : sa fiche)");
+        self.status = match &model {
+            Some(m) => format!("« {name} » ajouté au schéma avec sa fiche type : {}", crate::fiche_type::summary(m)),
+            None => format!("« {name} » ajouté au schéma (double-clic : sa fiche)"),
+        };
     }
 
     /// Glisser-déposer depuis le panneau vers le canevas.
@@ -168,7 +201,14 @@ impl SkemzApp {
             return;
         };
         let Some(asset) = node.image.as_ref().and_then(|k| self.board.assets.get(k)).cloned() else { return };
-        let result = images::asset_bytes(&asset).and_then(|b| library::add_bytes(&self.lib.dir, "", "Image du schéma", &asset.mime, &b));
+        let model = node.fiche.as_ref().and_then(crate::fiche_type::model_of);
+        let target = self.lib.target_category();
+        let result = images::asset_bytes(&asset).and_then(|b| library::add_bytes(&self.lib.dir, &target, "Image du schéma", &asset.mime, &b));
+        // La fiche de l'objet part avec l'image (un JPEG devient un PNG).
+        let result = match (result, &model) {
+            (Ok(p), Some(m)) => crate::fiche_type::write(&p, Some(m)),
+            (r, _) => r,
+        };
         self.status = match result {
             Ok(p) => {
                 self.lib.rescan();
@@ -176,7 +216,8 @@ impl SkemzApp {
                 if let Some(it) = self.lib.items.iter().find(|it| it.path == p).cloned() {
                     self.lib.dialog = Some(LibDialog::Rename(it.clone(), it.name.clone()));
                 }
-                format!("Ajoutée à la bibliothèque : {}", file_label(&p))
+                let with = if model.is_some() { ", avec sa fiche type" } else { "" };
+                format!("Ajoutée à la bibliothèque ({}){with} : {}", library::category_label(&target), file_label(&p))
             }
             Err(e) => e,
         };
@@ -190,8 +231,9 @@ impl SkemzApp {
         if picked.is_empty() {
             return;
         }
-        self.status = match library::add_files(&self.lib.dir, "", &picked) {
-            Ok(v) => format!("{} image(s) ajoutée(s) à la bibliothèque", v.len()),
+        let target = self.lib.target_category();
+        self.status = match library::add_files(&self.lib.dir, &target, &picked) {
+            Ok(v) => format!("{} image(s) ajoutée(s) dans « {} »", v.len(), library::category_label(&target)),
             Err(e) => e,
         };
         self.lib.rescan();
@@ -254,6 +296,7 @@ impl SkemzApp {
             });
             ui.add_space(4.0);
         }
+        self.library_filter(ui);
         let r = ui.add(egui::TextEdit::singleline(&mut self.lib.search).hint_text("Rechercher…").desired_width(f32::INFINITY));
         self.lib.typing = r.has_focus();
         ui.add_space(4.0);
@@ -269,32 +312,91 @@ impl SkemzApp {
                 self.restore_starter();
             }
         } else if items.is_empty() {
-            ui.weak("Aucun résultat.");
+            ui.weak(match &self.lib.filter {
+                Some(f) => format!("Aucun résultat dans « {} ».", library::category_label(f)),
+                None => "Aucun résultat.".to_string(),
+            });
         }
 
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let mut category: Option<&str> = None;
-            let mut start = 0;
-            // Groupes par catégorie, dans l'ordre déjà trié par `scan`.
-            for i in 0..=items.len() {
-                let cat = items.get(i).map(|it| it.category.as_str());
-                if i == items.len() || cat != category {
-                    if let Some(c) = category {
-                        let title = if c.is_empty() { "Sans catégorie" } else { c };
-                        let group = &items[start..i];
-                        egui::CollapsingHeader::new(egui::RichText::new(title).strong())
-                            .id_salt(("categorie", c))
-                            .default_open(true)
-                            .show(ui, |ui| self.library_grid(ui, &ctx, group));
-                    }
-                    category = cat;
-                    start = i;
+            // Groupes par dossier, dans l'ordre déjà trié par `scan`.
+            let mut groups: Vec<(&str, std::ops::Range<usize>)> = Vec::new();
+            for (i, it) in items.iter().enumerate() {
+                match groups.last_mut() {
+                    Some((c, r)) if *c == it.category.as_str() => r.end = i + 1,
+                    _ => groups.push((it.category.as_str(), i..i + 1)),
+                }
+            }
+            // Un seul dossier à l'écran (filtre sur un dossier sans
+            // sous-dossier) : pas de titre, le menu le dit déjà.
+            if let [(_, r)] = &groups[..]
+                && self.lib.filter.is_some()
+            {
+                self.library_grid(ui, &ctx, &items[r.clone()]);
+            } else {
+                for (c, r) in &groups {
+                    egui::CollapsingHeader::new(egui::RichText::new(library::category_label(c)).strong())
+                        .id_salt(("categorie", *c))
+                        .default_open(true)
+                        .show(ui, |ui| self.library_grid(ui, &ctx, &items[r.clone()]));
                 }
             }
             ui.add_space(8.0);
             ui.weak("Glisser une image sur le schéma, ou cliquer pour la poser au centre.");
         });
         self.library_drag_ghost(&ctx);
+    }
+
+    /// Menu « Toutes les catégories / Son / Son › Micros… » au-dessus de la liste.
+    fn library_filter(&mut self, ui: &mut Ui) {
+        if self.lib.items.is_empty() {
+            return;
+        }
+        // Dossier disparu (renommé, vidé, autre bibliothèque) : retour à tous.
+        if let Some(f) = &self.lib.filter
+            && !self.lib.items.iter().any(|it| library::in_category(&it.category, f))
+        {
+            let gone = library::category_label(f);
+            if let Err(e) = self.lib.set_filter(None) {
+                self.status = e;
+            } else {
+                self.status = format!("Le dossier « {gone} » n'est plus dans la bibliothèque : toutes les catégories sont montrées.");
+            }
+        }
+        let cats = library::categories(&self.lib.items);
+        let total = self.lib.items.len();
+        let root = self.lib.items.iter().filter(|it| it.category.is_empty()).count();
+        let all = format!("Toutes les catégories ({total})");
+        let count = |f: &str| if f.is_empty() { root } else { cats.iter().find(|(p, _)| p == f).map_or(0, |c| c.1) };
+        let shown = match &self.lib.filter {
+            None => all.clone(),
+            Some(f) => format!("{} ({})", library::category_label(f), count(f)),
+        };
+        let mut chosen = self.lib.filter.clone();
+        egui::ComboBox::from_id_salt("filtre-bibliotheque")
+            .selected_text(shown)
+            .width(ui.available_width())
+            .height(420.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chosen, None, all);
+                if root > 0 {
+                    ui.selectable_value(&mut chosen, Some(String::new()), format!("Sans catégorie ({root})"));
+                }
+                for (path, n) in &cats {
+                    // Sous-dossier : décalé sous son parent, avec son seul nom.
+                    let depth = path.matches('/').count();
+                    let last = path.rsplit('/').next().unwrap_or(path);
+                    ui.selectable_value(&mut chosen, Some(path.clone()), format!("{}{last} ({n})", "\u{2003}".repeat(depth)));
+                }
+            })
+            .response
+            .on_hover_text("Ne montrer qu'un dossier de la bibliothèque (avec ses sous-dossiers). Les images ajoutées y sont rangées.");
+        if chosen != self.lib.filter
+            && let Err(e) = self.lib.set_filter(chosen)
+        {
+            self.status = e;
+        }
+        ui.add_space(2.0);
     }
 
     fn library_menu(&mut self, ui: &mut Ui) {
@@ -376,7 +478,18 @@ impl SkemzApp {
         let x = if g.size().x <= name_rect.width() { name_rect.center().x - g.size().x / 2.0 } else { name_rect.min.x };
         clipped.galley(pos2(x, name_rect.min.y + 2.0), g, Color32::BLACK);
 
-        let resp = resp.on_hover_text(if it.category.is_empty() { it.name.clone() } else { format!("{} · {}", it.name, it.category) });
+        // Fiche type rangée dans l'image : une pastille, et son résumé au survol.
+        let model = self.lib.models.get(&it.path).cloned().flatten();
+        if model.is_some() {
+            let c = pos2(rect.max.x - 9.0, rect.min.y + 9.0);
+            ui.painter().circle_filled(c, 7.0, ACCENT);
+            ui.painter().text(c, egui::Align2::CENTER_CENTER, "i", FontId::proportional(11.0), Color32::WHITE);
+        }
+        let mut tip = if it.category.is_empty() { it.name.clone() } else { format!("{} · {}", it.name, library::category_label(&it.category)) };
+        if let Some(m) = &model {
+            tip.push_str(&format!("\nFiche type : {}", crate::fiche_type::summary(m)));
+        }
+        let resp = resp.on_hover_text(tip);
         if resp.clicked() {
             if self.replace_target.is_some() {
                 self.replace_with_library(&it.path);
@@ -400,11 +513,51 @@ impl SkemzApp {
                 ui.close();
             }
             ui.separator();
+            // Fiche type : prise sur l'objet sélectionné du schéma.
+            let selected = match &self.selection[..] {
+                [id] => self.board.node(*id).and_then(|n| n.fiche.as_ref()).and_then(crate::fiche_type::model_of),
+                _ => None,
+            };
+            let tip = "Ranger dans l'image le fabricant, le modèle, les connecteurs et les cartes réseau (sans IP) de l'objet sélectionné sur le schéma : chaque objet posé depuis ce symbole les reprendra.";
+            if ui
+                .add_enabled(selected.is_some(), egui::Button::new("Prendre la fiche de l'objet sélectionné"))
+                .on_hover_text(tip)
+                .on_disabled_hover_text("Sélectionner d'abord sur le schéma un objet dont la fiche donne au moins le fabricant, le modèle ou les connecteurs.")
+                .clicked()
+            {
+                self.set_library_model(it, selected);
+                ui.close();
+            }
+            if ui.add_enabled(model.is_some(), egui::Button::new("Retirer la fiche type")).clicked() {
+                self.set_library_model(it, None);
+                ui.close();
+            }
+            ui.separator();
             if ui.button("Supprimer…").clicked() {
                 self.lib.dialog = Some(LibDialog::Delete(it.clone()));
                 ui.close();
             }
         });
+    }
+
+    /// Range (ou retire) la fiche type d'un symbole dans son image.
+    fn set_library_model(&mut self, it: &Item, model: Option<crate::fiche::Fiche>) {
+        match crate::fiche_type::write(&it.path, model.as_ref()) {
+            Ok(p) => {
+                // Relire l'image même si sa date n'a pas bougé (disques lents).
+                self.lib.models.remove(&it.path);
+                self.lib.thumbs.remove(&it.path);
+                self.lib.rescan();
+                self.status = match &model {
+                    Some(m) => {
+                        let converted = if p != it.path { " (converti en PNG pour garder la fiche)" } else { "" };
+                        format!("Fiche type de « {} »{converted} : {}", it.name, crate::fiche_type::summary(m))
+                    }
+                    None => format!("Fiche type retirée de « {} »", it.name),
+                };
+            }
+            Err(e) => self.status = e,
+        }
     }
 
     /// Vignette qui suit le pointeur pendant un glisser depuis le panneau.

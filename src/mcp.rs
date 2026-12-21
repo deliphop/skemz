@@ -206,8 +206,8 @@ fn tools() -> Value {
         {
             "name": "bibliotheque_lister",
             "title": "Objets de la bibliothèque",
-            "description": "Liste les objets de la bibliothèque SKEMZ (symboles d'appareils : caméras, mélangeur, matrice, projecteurs…), par catégorie.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "Liste les objets de la bibliothèque SKEMZ (symboles d'appareils : caméras, mélangeur, matrice, projecteurs…), par dossier (« Son › Micros » pour un sous-dossier). Un objet qui a une fiche type (rangée dans son image : fabricant, modèle, connecteurs, cartes réseau) la montre entre parenthèses ; objet_ajouter la donne à l'objet posé. categorie = ne lister qu'un dossier, sous-dossiers compris (« Son », « Son/Micros »).",
+            "inputSchema": {"type": "object", "properties": {"categorie": {"type": "string", "description": "Dossier de la bibliothèque, ex. « Son » ou « Son/Micros » (« › » accepté)."}}},
             "annotations": {"readOnlyHint": true}
         },
         {
@@ -355,7 +355,7 @@ fn call(name: &str, a: &Value) -> Result<String, String> {
     match name {
         "schema_creer" => schema_creer(a),
         "schema_lire" => schema_lire(a),
-        "bibliotheque_lister" => bibliotheque_lister(),
+        "bibliotheque_lister" => bibliotheque_lister(a),
         "objet_ajouter" => edit(a, |b| objet_ajouter(b, a)),
         "bloc_ajouter" => edit(a, |b| bloc_ajouter(b, a)),
         "tableau_ajouter" => edit(a, |b| tableau_ajouter(b, a)),
@@ -589,17 +589,32 @@ fn library_items() -> (PathBuf, Vec<library::Item>) {
     (dir, items)
 }
 
-fn bibliotheque_lister() -> Result<String, String> {
-    let (dir, items) = library_items();
+fn bibliotheque_lister(a: &Value) -> Result<String, String> {
+    let (dir, mut items) = library_items();
     if items.is_empty() {
         return Ok(format!("Bibliothèque vide ({})", dir.display()));
     }
+    if let Some(asked) = s(a, "categorie").map(str::trim).filter(|c| !c.is_empty()) {
+        // « Son › Micros » comme « Son/Micros », sans tenir compte des majuscules.
+        let want = asked.split(['/', '›']).map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/").to_lowercase();
+        let cats = library::categories(&items);
+        let Some(found) = cats.iter().map(|c| c.0.clone()).find(|c| c.to_lowercase() == want) else {
+            let names: Vec<String> = cats.iter().map(|c| library::category_label(&c.0)).collect();
+            return Err(format!("Pas de dossier « {asked} » dans la bibliothèque. Dossiers : {}", names.join(", ")));
+        };
+        items.retain(|it| library::in_category(&it.category, &found));
+    }
     let mut by_cat: Vec<(String, Vec<String>)> = Vec::new();
     for it in items {
-        let cat = if it.category.is_empty() { "Sans catégorie".to_string() } else { it.category.clone() };
+        let cat = library::category_label(&it.category);
+        // Un symbole qui a une fiche type : son résumé entre parenthèses.
+        let name = match crate::fiche_type::read(&it.path) {
+            Some(m) => format!("{} ({})", it.name, crate::fiche_type::summary(&m)),
+            None => it.name,
+        };
         match by_cat.iter_mut().find(|(c, _)| *c == cat) {
-            Some((_, v)) => v.push(it.name),
-            None => by_cat.push((cat, vec![it.name])),
+            Some((_, v)) => v.push(name),
+            None => by_cat.push((cat, vec![name])),
         }
     }
     let lines: Vec<String> = by_cat.iter().map(|(c, v)| format!("{c} : {}", v.join(", "))).collect();
@@ -656,13 +671,17 @@ fn objet_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
     let rect = place(b, a, size)?;
     let key = b.add_asset(&im.bytes, im.mime);
     let id = b.add_image(key, rect);
-    let mut fi = fiche::for_library_object(b, &item.name, &item.category);
+    let model = crate::fiche_type::read(&item.path);
+    let mut fi = fiche::for_library_object(b, &item.name, &item.category, model.as_ref());
     if let Some(text) = s(a, "legende") {
         fi.set("nom", text);
     }
     let name = fi.name();
-    b.node_mut(id).expect("vient d'être créée").fiche = Some(fi);
-    Ok(format!("Objet « {} » posé : id {id}, nom « {name} »", item.name))
+    let n = b.node_mut(id).expect("vient d'être créée");
+    n.fiche = Some(fi);
+    n.fit_ports();
+    let with = model.map(|m| format!(" ; fiche type : {}", crate::fiche_type::summary(&m))).unwrap_or_default();
+    Ok(format!("Objet « {} » posé : id {id}, nom « {name} »{with}", item.name))
 }
 
 fn bloc_ajouter(b: &mut Board, a: &Value) -> Result<String, String> {
@@ -1141,8 +1160,11 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
             b.replace_with_image(id, key, im.size);
             let empty = b.node(id).and_then(|n| n.fiche.as_ref()).is_none_or(|f| f.get("modele").is_empty() && f.get("nom").is_empty());
             if empty {
-                let fi = fiche::for_library_object(b, &item.name, &item.category);
-                b.node_mut(id).expect("vérifié").fiche = Some(fi);
+                let model = crate::fiche_type::read(&item.path);
+                let fi = fiche::for_library_object(b, &item.name, &item.category, model.as_ref());
+                let n = b.node_mut(id).expect("vérifié");
+                n.fiche = Some(fi);
+                n.fit_ports();
             }
         }
     }
@@ -1162,6 +1184,12 @@ fn modifier(b: &mut Board, a: &Value) -> Result<String, String> {
     }
     let (x, y) = (f(a, "x").unwrap_or(n.rect.min.x), f(a, "y").unwrap_or(n.rect.min.y));
     let (w, h) = if passage { (n.rect.width(), n.rect.height()) } else { (f(a, "largeur").unwrap_or(n.rect.width()).max(20.0), f(a, "hauteur").unwrap_or(n.rect.height()).max(20.0)) };
+    // Objet à connecteurs : jamais plus petit qu'il ne faut pour les loger ;
+    // une image qui change de proportions passe dans un boîtier, sans déformation.
+    let (w, h) = if n.has_ports() { (w.max(n.min_size_for_ports().x), h.max(n.min_size_for_ports().y)) } else { (w, h) };
+    if n.has_ports() && ((w / h.max(1.0)) - (n.rect.width() / n.rect.height().max(1.0))).abs() > 0.01 {
+        n.keep_image_shape();
+    }
     n.rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
     if let Some(t) = &mut n.table {
         // Un tableau prend la largeur demandée en élargissant ses colonnes.
@@ -1613,6 +1641,26 @@ mod tests {
         let (err, t) = tool("fiche_modifier", json!({"fichier": fs, "id": id, "champs": champs}));
         assert!(!err, "{t}");
         id
+    }
+
+    #[test]
+    fn resizing_an_object_with_ports() {
+        let d = tmp("taille");
+        let f = d.join("taille.board");
+        let fs = f.to_str().unwrap();
+        tool("schema_creer", json!({"fichier": fs}));
+        let console = device(fs, "Console", 0., 0., json!({"entrees": "12"}));
+        let h0 = files::load(&f).unwrap().node(console).unwrap().rect.height();
+        assert!(h0 >= 12.0 * crate::board::PORT_PITCH, "agrandie pour ses 12 entrées");
+        // Plus large : la hauteur ne bouge pas.
+        let (err, t) = tool("modifier", json!({"fichier": fs, "id": console, "largeur": 400}));
+        assert!(!err, "{t}");
+        let r = files::load(&f).unwrap().node(console).unwrap().rect;
+        assert_eq!((r.width(), r.height()), (400.0, h0));
+        // Trop bas pour ses connecteurs : ramené au minimum.
+        tool("modifier", json!({"fichier": fs, "id": console, "hauteur": 40}));
+        let r = files::load(&f).unwrap().node(console).unwrap().rect;
+        assert_eq!(r.height(), 12.0 * crate::board::PORT_PITCH + 8.0);
     }
 
     #[test]

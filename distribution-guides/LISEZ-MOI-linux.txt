@@ -83,6 +83,13 @@ reprend plus loin sur l'étiquette du même nom, sans trait entre les deux.
 Double-clic sur une étiquette pour la renommer : l'autre suit.
 Un schéma avec un point d'éclatement ou un renvoi ne s'ouvre pas dans les
 versions d'avant la 0.19 : mettre à jour les postes des collègues.
+Bibliothèque : le menu au-dessus de la recherche ne montre qu'un dossier
+(sous-dossiers compris) ; les images ajoutées y sont rangées.
+Fiche type : remplir la fiche d'un objet posé, le laisser sélectionné, puis
+clic droit sur son symbole > « Prendre la fiche de l'objet sélectionné ».
+Chaque objet posé ensuite depuis ce symbole la reçoit (pastille « i »).
+Un objet à connecteurs s'élargit sans s'allonger, son image sans se déformer
+(Maj : proportions gardées) ; il ne descend pas sous la taille de ses connecteurs.
 Remplacer : sélectionner un objet, bouton « Remplacer » : par un symbole de la
 bibliothèque, une image ou un rectangle. Liens, fiche et connecteurs restent.
 À l'export PDF (Ctrl+E), cases à cocher pour ajouter la liste du matériel, le

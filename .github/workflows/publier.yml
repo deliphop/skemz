@@ -1,0 +1,244 @@
+# Publier une version (comme pour Didascalia et Multiview) : GitHub lance les
+# tests, construit les versions Mac, Windows et Linux, signe les paquets de
+# mise à jour avec la clé du secret SKEMZ_CLE_SECRETE, vérifie chaque
+# signature avec la clé publique de SKEMZ (src/maj.rs), et range le tout dans
+# une release BROUILLON v<version de Cargo.toml>. Les postes ne voient la
+# version qu'une fois le brouillon publié à la main.
+#
+# Lancement : pousser une étiquette v0.20.0 (GitHub Desktop : History, clic
+# droit sur le commit, Create Tag…), ou Actions > Publier une version >
+# Run workflow. Voir PUBLIER-UNE-VERSION.md.
+name: Publier une version
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.97.0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Numéro de version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          CLE: ${{ secrets.SKEMZ_CLE_SECRETE }}
+        run: |
+          if [ -z "$CLE" ]; then
+            echo "::error::Secret SKEMZ_CLE_SECRETE absent : Settings > Secrets and variables > Actions (voir PUBLIER-UNE-VERSION.md)"
+            exit 1
+          fi
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "Version : $V"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::L'étiquette $GITHUB_REF_NAME ne correspond pas à Cargo.toml (v$V)"
+            exit 1
+          fi
+          if [ ! -f "NOUVEAUTES-$V.txt" ]; then
+            echo "::error::NOUVEAUTES-$V.txt manque (texte de la release)"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  windows-linux:
+    name: Windows et Linux (depuis Linux)
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust ${{ env.RUST_VERSION }} (avec les sources de la bibliothèque standard)
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src
+          rustup default "$RUST_VERSION"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Outils (mêmes versions que pour les paquets faits à la main)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q nsis binutils-mingw-w64-x86-64
+          python -m pip install --quiet ziglang==0.17.1
+          cargo install --locked cargo-zigbuild --version 0.25.0
+          curl -sSfL -o paquets/linux/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -sSfL -o paquets/linux/runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x paquets/linux/appimagetool paquets/linux/runtime-x86_64
+
+      - name: Tests avant livraison
+        run: cargo test --locked
+
+      - name: Installateur et zip Windows, AppImage Linux
+        run: ./construire-paquets.sh windows linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-linux
+          path: |
+            distribution/
+            target/x86_64-pc-windows-gnu/release/skemz.exe
+          if-no-files-found: error
+
+  mac:
+    name: macOS (Apple Silicon et Intel, sur un Mac)
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Tests avant livraison (sur le Mac)
+        run: cargo test --locked
+
+      - name: Compiler les deux architectures
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: SKEMZ.app universelle, signée ad hoc
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          T=$(mktemp -d)
+          paquets/mac/construire-app.sh target/aarch64-apple-darwin/release/skemz \
+            target/x86_64-apple-darwin/release/skemz "$V" "$T"
+          cp distribution-guides/LISEZ-MOI-mac.txt "$T/LISEZ-MOI.txt"
+          mkdir -p distribution
+          (cd "$T" && zip -qry "$GITHUB_WORKSPACE/distribution/SKEMZ-$V-Mac.zip" SKEMZ.app LISEZ-MOI.txt)
+          ls -l distribution
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: distribution/
+          if-no-files-found: error
+
+  extension:
+    name: Extension Claude Desktop (.mcpb)
+    needs: [version, windows-linux, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+
+      - name: Outils
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q librsvg2-bin
+          npm install -g @anthropic-ai/mcpb@2.1.2
+          mkdir -p "$RUNNER_TEMP/rcodesign"
+          curl -sSfL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/rcodesign" --strip-components=1
+          echo "$RUNNER_TEMP/rcodesign" >> "$GITHUB_PATH"
+
+      - name: Extension
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p distribution
+          paquets/mcpb/construire-mcpb.sh "art/mac/SKEMZ-$V-Mac.zip" \
+            art/windows-linux/target/x86_64-pc-windows-gnu/release/skemz.exe "$V" "distribution/SKEMZ-$V.mcpb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: distribution/
+          if-no-files-found: error
+
+  brouillon:
+    name: Signer et préparer le brouillon
+    needs: [version, windows-linux, mac, extension]
+    # Sur un Mac : minisign 2, celui de Homebrew, comme sur ton ordinateur.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+
+      - name: Rassembler les cinq paquets
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          find art -type f \( -name "SKEMZ-$V-*" -o -name "SKEMZ-$V.mcpb" \) -exec cp {} dist/ \;
+          ls -l dist
+          test "$(ls dist | wc -l | tr -d ' ')" -eq 5 || { echo "::error::Il devrait y avoir 5 paquets"; exit 1; }
+
+      - name: minisign
+        run: brew install minisign
+
+      - name: Signer et vérifier les trois paquets de mise à jour
+        env:
+          V: ${{ needs.version.outputs.version }}
+          CLE: ${{ secrets.SKEMZ_CLE_SECRETE }}
+        run: |
+          set -euo pipefail
+          # Clé publique intégrée à SKEMZ : chaque signature doit lui correspondre.
+          PUB=$(sed -n 's/^pub const CLE_PUBLIQUE: &str = "\(.*\)";/\1/p' src/maj.rs)
+          test -n "$PUB" || { echo "::error::Clé publique introuvable dans src/maj.rs"; exit 1; }
+          umask 077
+          KEY="$RUNNER_TEMP/skemz-signature.key"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s\n' "$CLE" > "$KEY"
+          cd dist
+          F=("SKEMZ-$V-Mac.zip" "SKEMZ-$V-Windows-portable.zip" "SKEMZ-$V-x86_64.AppImage")
+          if ! minisign -S -s "$KEY" -m "${F[@]}" < /dev/null; then
+            echo "::error::minisign n'a pas pu signer. La copie de la clé déposée dans le secret a-t-elle encore un mot de passe ? (voir PUBLIER-UNE-VERSION.md)"
+            exit 1
+          fi
+          for f in "${F[@]}"; do
+            # minisign 2 nomme ses signatures .minisig2 ; SKEMZ 0.18.1 et avant ne lisent que .minisig.
+            sig="$f.minisig2"; [ -f "$sig" ] || sig="$f.minisig"
+            if ! minisign -Vm "$f" -x "$sig" -P "$PUB"; then
+              echo "::error::La signature de $f ne correspond pas à la clé de SKEMZ : le secret contient une autre clé"
+              exit 1
+            fi
+            [ "$sig" = "$f.minisig" ] || mv "$sig" "$f.minisig"
+          done
+          ls -l
+
+      - name: Créer ou compléter le brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          test "$(ls dist | wc -l | tr -d ' ')" -eq 8 || { echo "::error::Il devrait y avoir 5 paquets et 3 signatures"; exit 1; }
+          ETAT=$(gh release list --limit 100 --json tagName,isDraft -q ".[] | select(.tagName == \"v$V\") | .isDraft")
+          if [ "$ETAT" = false ]; then
+            echo "::error::v$V est déjà publiée : changer le numéro dans Cargo.toml"
+            exit 1
+          elif [ "$ETAT" = true ]; then
+            gh release upload "v$V" dist/* --clobber
+          else
+            gh release create "v$V" --draft --title "SKEMZ $V" \
+              --notes-file "NOUVEAUTES-$V.txt" --target "$GITHUB_SHA" dist/*
+          fi
+          echo "Brouillon v$V prêt, paquets signés : le vérifier dans Releases, puis Publish release." >> "$GITHUB_STEP_SUMMARY"

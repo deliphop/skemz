@@ -4,10 +4,6 @@
 /paquets/windows/etape
 /paquets/linux/appimagetool
 /paquets/linux/runtime-x86_64
+
+# Fichiers du Finder (macOS)
 .DS_Store
-.env
-.env.*
-*.sdk
-*.pem
-*.key
-*.p12

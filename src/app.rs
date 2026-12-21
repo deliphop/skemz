@@ -1411,24 +1411,40 @@ impl SkemzApp {
                     self.resize_table(id, &cols, orig, new_w);
                     return;
                 }
-                let mut max = (orig.max + (w - start)).max(orig.min + vec2(24.0, 24.0));
-                // Une image garde ses proportions (Maj pour les libérer).
-                if self.board.node(id).is_some_and(|n| n.kind == Kind::Image) && !self.mods.shift {
+                // Taille minimale : de quoi loger ses connecteurs.
+                let (image, ports, min) = match self.board.node(id) {
+                    Some(n) => (n.kind == Kind::Image, n.has_ports(), n.min_size_for_ports().max(vec2(24.0, 24.0))),
+                    None => (false, false, vec2(24.0, 24.0)),
+                };
+                let mut max = (orig.max + (w - start)).max(orig.min + min);
+                // Une image garde ses proportions (Maj pour les libérer). Avec
+                // des connecteurs, c'est l'inverse : son boîtier se règle
+                // librement, l'image n'y est jamais déformée (Maj : proportions).
+                if image && ports == self.mods.shift {
                     let size = max - orig.min;
                     let k = (size.x / orig.width().max(1.0)).max(size.y / orig.height().max(1.0));
                     let k = k.max(24.0 / orig.width().min(orig.height()).max(1.0));
+                    // Proportions gardées, mais jamais trop petit pour les connecteurs.
+                    let k = k.max(min.x / orig.width().max(1.0)).max(min.y / orig.height().max(1.0));
                     max = orig.min + orig.size() * k;
                     self.guides.clear();
                 } else if !self.mods.command {
                     let r = Rect::from_min_max(orig.min, max);
                     let snap = layout::snap_resize(r, &self.others(&[id], r), SNAP_PX / self.cam.zoom);
-                    max = (max + snap.offset).max(orig.min + vec2(24.0, 24.0));
+                    max = (max + snap.offset).max(orig.min + min);
                     self.guides = snap.guides;
                 } else {
                     self.guides.clear();
                 }
                 if let Some(n) = self.board.node_mut(id) {
-                    n.rect = Rect::from_min_max(orig.min, max);
+                    let new = Rect::from_min_max(orig.min, max);
+                    // Image à connecteurs qui change de proportions : dans un
+                    // boîtier, sans déformation. (Sans connecteurs, Maj l'étire, comme avant.)
+                    if image && ports && ((new.width() / new.height().max(1.0)) - (orig.width() / orig.height().max(1.0))).abs() > 0.01 {
+                        n.rect = orig;
+                        n.keep_image_shape();
+                    }
+                    n.rect = new;
                 }
             }
             Drag::Create { cur, .. } | Drag::Arrow { cur, .. } => *cur = w,

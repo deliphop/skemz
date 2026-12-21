@@ -9,6 +9,10 @@
 #
 # Résultat : dossier distribution/ avec un .zip (ou .tar.gz) par système,
 # à transmettre tel quel (mail, disque partagé, clé USB). Rien n'est mis en ligne.
+#
+# Pour PUBLIER une version (mise à jour d'un clic), préférer les Actions
+# GitHub (.github/workflows/paquets.yml) ou construire-paquets.sh : ce script
+# ne fait ni l'installateur Windows, ni l'AppImage, ni l'extension Claude.
 set -eu
 cd "$(dirname "$0")"
 RACINE=$(pwd)
@@ -62,7 +66,7 @@ if veut mac; then
   # Elle ne remplace pas une signature Apple payante (voir le guide).
   codesign --force --deep --sign - "$APP"
 
-  ZIP="$DIST/SKEMZ-$VERSION-mac.zip"
+  ZIP="$DIST/SKEMZ-$VERSION-Mac.zip"
   rm -f "$ZIP"
   TMP=$(mktemp -d)
   cp -R "$APP" "$TMP/"
@@ -81,7 +85,7 @@ if veut windows; then
   mkdir "$TMP/SKEMZ"
   cp target/x86_64-pc-windows-gnu/release/skemz.exe "$TMP/SKEMZ/SKEMZ.exe"
   cp distribution-guides/LISEZ-MOI-windows.txt "$TMP/SKEMZ/LISEZ-MOI.txt"
-  ZIP="$DIST/SKEMZ-$VERSION-windows.zip"
+  ZIP="$DIST/SKEMZ-$VERSION-Windows-portable.zip"
   rm -f "$ZIP"
   (cd "$TMP" && zip -qr "$RACINE/$ZIP" SKEMZ)
   rm -rf "$TMP"

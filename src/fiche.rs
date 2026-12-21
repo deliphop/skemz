@@ -272,12 +272,21 @@ pub fn next_number(b: &Board, base: &str, except: Option<Id>) -> u32 {
 
 /// Fiche neuve d'un objet posé depuis la bibliothèque : modèle pré-rempli
 /// avec le nom du symbole, numéro suivant, nom affiché.
-pub fn for_library_object(b: &Board, object_name: &str, category: &str) -> Fiche {
-    let mut f = Fiche::default();
-    f.set("modele", object_name);
-    f.hors_liste = NOT_EQUIPMENT.iter().any(|c| c.eq_ignore_ascii_case(category));
+/// `model` : la fiche type rangée dans l'image du symbole, s'il en a une
+/// (fabricant, modèle, connecteurs, cartes réseau).
+pub fn for_library_object(b: &Board, object_name: &str, category: &str, model: Option<&Fiche>) -> Fiche {
+    let mut f = model.and_then(crate::fiche_type::model_of).unwrap_or_default();
+    let shows = !f.afficher.is_empty();
+    if f.get("modele").is_empty() {
+        f.set("modele", object_name);
+    }
+    // « Instruments », ou l'un de ses sous-dossiers (« Instruments/Cordes »).
+    f.hors_liste |= category.split('/').any(|part| NOT_EQUIPMENT.iter().any(|c| c.eq_ignore_ascii_case(part)));
     f.numero = next_number(b, &f.base(), None);
-    f.show("nom", true);
+    // Une fiche type garde ce qu'on affichait ; sinon le nom, comme toujours.
+    if !shows {
+        f.show("nom", true);
+    }
     f
 }
 
@@ -1049,7 +1058,7 @@ mod tests {
 
     fn obj(b: &mut Board, model: &str) -> Id {
         let id = b.add_node(Kind::Rect, Rect::from_min_size(pos2(0., 0.), vec2(100., 60.)), [0, 0, 0, 255]);
-        let f = for_library_object(b, model, "");
+        let f = for_library_object(b, model, "", None);
         b.node_mut(id).unwrap().fiche = Some(f);
         id
     }
@@ -1093,7 +1102,7 @@ mod tests {
     fn instruments_are_not_equipment() {
         let mut b = Board::default();
         let g = b.add_node(Kind::Image, Rect::from_min_size(pos2(0., 0.), vec2(50., 100.)), [0; 4]);
-        b.node_mut(g).unwrap().fiche = Some(for_library_object(&b, "Guitare", "Instruments"));
+        b.node_mut(g).unwrap().fiche = Some(for_library_object(&b, "Guitare", "Instruments", None));
         obj(&mut b, "DI");
         let r = bom(&b);
         assert_eq!(r.rows.len(), 1, "la guitare n'est pas comptée");

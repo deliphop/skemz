@@ -8,6 +8,7 @@ mod app;
 mod board;
 mod export;
 mod fiche;
+mod fiche_type;
 mod files;
 mod fonts;
 mod images;
