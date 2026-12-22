@@ -403,7 +403,8 @@ mod tests {
 
     #[test]
     fn starter_set_is_seeded_once_and_scanned_by_category() {
-        let t = tmp("seed");
+        // Chaque test a son propre dossier : les tests tournent en parallèle.
+        let t = tmp("starter");
         let dir = t.0.join("Bibliothèque");
         assert!(seed_if_new(&dir).unwrap());
         let items = scan(&dir);
