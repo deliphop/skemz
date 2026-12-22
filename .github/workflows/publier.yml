@@ -192,8 +192,19 @@ jobs:
           ls -l dist
           test "$(ls dist | wc -l | tr -d ' ')" -eq 5 || { echo "::error::Il devrait y avoir 5 paquets"; exit 1; }
 
-      - name: minisign
-        run: brew install minisign
+      - name: minisign 2
+        run: |
+          # Les images de GitHub figent Homebrew à leur date de construction : sans
+          # « brew update », on peut recevoir minisign 0.12, qui ne lit pas les clés
+          # minisign 2 (SLH-DSA). D'où la mise à jour, puis le contrôle de version.
+          brew update --quiet
+          brew install minisign
+          minisign -v
+          M=$(minisign -v | awk '{split($2, v, "."); print v[1] + 0}')
+          if [ "$M" -lt 2 ]; then
+            echo "::error::Il faut minisign 2 pour lire la clé de SKEMZ ; Homebrew a donné : $(minisign -v)"
+            exit 1
+          fi
 
       - name: Signer et vérifier les trois paquets de mise à jour
         env:
@@ -211,7 +222,7 @@ jobs:
           cd dist
           F=("SKEMZ-$V-Mac.zip" "SKEMZ-$V-Windows-portable.zip" "SKEMZ-$V-x86_64.AppImage")
           if ! minisign -S -s "$KEY" -m "${F[@]}" < /dev/null; then
-            echo "::error::minisign n'a pas pu signer. La copie de la clé déposée dans le secret a-t-elle encore un mot de passe ? (voir PUBLIER-UNE-VERSION.md)"
+            echo "::error::minisign n'a pas pu lire ou utiliser la clé du secret : copie restée avec un mot de passe, ou texte collé incomplet (voir PUBLIER-UNE-VERSION.md)"
             exit 1
           fi
           for f in "${F[@]}"; do
